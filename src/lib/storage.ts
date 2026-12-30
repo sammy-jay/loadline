@@ -1,8 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { getDb, uploads } from "@/db";
 
-const ROOT = () => process.env.STORAGE_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), "storage");
 export const MAX_BYTES = 25 * 1024 * 1024;
 /** What people may upload, by file ending. The type is never taken from the browser. */
 export const TYPES: Record<string, string> = {
@@ -14,14 +12,23 @@ export const ending = (name: string) => name.split(".").pop()?.toLowerCase() ?? 
 /** True when the first bytes agree with the file ending. */
 export const looksRight = (name: string, data: Uint8Array) => (SIGNATURES[ending(name)] ?? []).every((b, i) => data[i] === b);
 
+/** Keeps a file in the database, in pieces, so it is backed up with everything else. */
 export async function keep(companyId: number, data: Uint8Array) {
-  const key = `${companyId}/${randomUUID()}`;
-  const file = path.join(ROOT(), key);
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, data);
+  const key = `${companyId}/${randomUUID()}`, box = uploads(await getDb());
+  await new Promise<void>((ok, no) => { const to = box.openUploadStream(key); to.once("finish", ok); to.once("error", no); to.end(Buffer.from(data.buffer, data.byteOffset, data.byteLength)); });
   return key;
 }
 export async function fetchKept(key: string) {
-  if (!/^\d+\/[0-9a-f-]{36}$/.test(key)) throw new Error("Bad storage key");
-  return readFile(path.join(ROOT(), key));
+  const parts: Buffer[] = [];
+  for await (const p of uploads(await getDb()).openDownloadStreamByName(key)) parts.push(p as Buffer);
+  return Buffer.concat(parts);
+}
+export async function dropKept(key: string) {
+  const box = uploads(await getDb());
+  for await (const f of box.find({ filename: key })) await box.delete(f._id);
+}
+/** Everything a company ever uploaded. */
+export async function dropCompanyFiles(companyId: number) {
+  const box = uploads(await getDb());
+  for await (const f of box.find({ filename: { $regex: `^${companyId}/` } })) await box.delete(f._id);
 }

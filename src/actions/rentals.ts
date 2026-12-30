@@ -1,5 +1,4 @@
-import { eq } from "drizzle-orm";
-import { action, amount, day, find, id, maybe, nextCode, Refuse, t, text, z } from "./engine";
+import { action, amount, day, find, id, maybe, nextCode, Refuse, text, z } from "./engine";
 import { dMonth, dMonthYear } from "@/lib/dates";
 import { daysOnHire } from "@/lib/calc";
 import { firstWord, money } from "@/lib/format";
@@ -14,7 +13,7 @@ const plan = (r: { startOn: string; dayRate: number; currency: "USD" | "NGN" }, 
 export async function endHire(c: Ctx, rentalId: number, on: string, why: string) {
   const r = await find(c, "rentals", rentalId, "The rental");
   if (r.returnedOn) return r;
-  await c.tx.update(t.rentals).set({ returnedOn: on }).where(eq(t.rentals.id, r.id));
+  await c.tx.rentals.set({ id: r.id }, { returnedOn: on });
   await c.hist("rental", r.id, why);
   return r;
 }
@@ -32,7 +31,7 @@ export const rentalActions = {
       const siteId = i.siteId ?? c.s.user.siteId ?? c.s.sites.find((x) => x.kind === "field")?.id ?? c.s.sites[0]?.id;
       if (siteId && !c.s.sites.some((x) => x.id === siteId)) throw new Refuse("This site does not exist");
       const code = (await nextCode(c, "rentals", "RN", 1001, 4))();
-      const [r] = await c.tx.insert(t.rentals).values({ ...i, siteId, companyId: c.companyId, code, shortName: shortName(i.name), dayRate: Math.round(i.dayRate) }).returning();
+      const r = await c.tx.rentals.add({ ...i, siteId, companyId: c.companyId, code, shortName: shortName(i.name), dayRate: Math.round(i.dayRate) });
       await c.hist("rental", r.id, `Went on hire, ${c.s.user.name}`);
       await c.log({ title: `${i.name.split(",")[0]} added`, sub: `Rental ${code}, ${con.name}`, short: `${shortName(i.name)} added`, before: null, after: `${money(r.dayRate, r.currency)} a day`, kind: "added", area: "Rentals", entity: "rental", entityId: r.id });
       return { id: r.id, code };
@@ -44,11 +43,13 @@ export const rentalActions = {
     async run(c, i) {
       const r = await find(c, "rentals", i.id, "The rental");
       if (r.returnedOn) throw new Refuse("This item has already been returned");
+      i.endOn = (await c.merge({ title: `${r.name}, off-hire`, entity: "rental", entityId: r.id }, { endOn: { label: "Planned off-hire", now: r.endOn, mine: i.endOn, say: (v) => dMonthYear(String(v)) } })).endOn;
       if (i.endOn < r.startOn) throw new Refuse("The off-hire date is before the start date");
+      if (i.endOn === r.endOn && c.took) return;
       if (i.endOn === r.endOn) throw new Refuse(`Off-hire is already ${dMonthYear(r.endOn)}`);
       const con = await find(c, "contractors", r.contractorId, "The contractor");
       const [a, b] = [plan(r, r.endOn), plan(r, i.endOn)];
-      await c.tx.update(t.rentals).set({ endOn: i.endOn }).where(eq(t.rentals.id, r.id));
+      await c.tx.rentals.set({ id: r.id }, { endOn: i.endOn });
       await c.hist("rental", r.id, `Off-hire moved to ${dMonth(i.endOn)}`);
       await c.log({
         title: `${r.name.split(",")[0]} off-hire date changed`, sub: `Rental ${r.code}`, short: `${r.shortName} off-hire moved`, before: dMonth(r.endOn), after: dMonth(i.endOn), kind: "changed", area: "Rentals", entity: "rental", entityId: r.id,
@@ -67,7 +68,7 @@ export const rentalActions = {
       const r = await find(c, "rentals", i.id, "The rental");
       if (r.returnedOn) throw new Refuse("This item has already been returned");
       const con = await find(c, "contractors", r.contractorId, "The contractor");
-      await c.tx.update(t.rentals).set({ offHireAskedAt: c.at }).where(eq(t.rentals.id, r.id));
+      await c.tx.rentals.set({ id: r.id }, { offHireAskedAt: c.at });
       await c.hist("rental", r.id, "Off-hire requested");
       await c.log({ title: `${r.name.split(",")[0]} off-hire requested`, sub: `Rental ${r.code}, sent to ${con.name}`, short: `${r.shortName} off-hire requested`, before: "On hire", after: "Off-hire requested", kind: "changed", area: "Rentals", entity: "rental", entityId: r.id });
       c.mail({ to: con.contactEmail ? `${i.to} <${con.contactEmail}>` : i.to, subject: `Off-hire request, ${r.name} (${r.serial})`, body: i.message, entity: "rental", entityId: r.id });

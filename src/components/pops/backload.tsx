@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLive } from "../live";
 import { closePop, Field, Pick, Suggest } from "../ui";
-import { Gone, PopForm } from "./base";
+import { Gone, PopForm, lacks } from "./base";
 import { addDays, dMonthYear, parseDate } from "@/lib/dates";
 import { firstWord, num, parseNumber, plural } from "@/lib/format";
 import { lineOutcome } from "@/lib/outcome";
@@ -67,6 +67,8 @@ export function AddUnit({ id }: { id: number }) {
       const t = parseNumber(f.tonnes), q = f.quantity ? parseNumber(f.quantity) : null;
       if (t === null) return "Weight must be a number";
       if (f.quantity && q === null) return "How many must be a number";
+      const bad = lacks([[f.unitNo, "the unit number"], [f.contents, "the contents"], [f.owner, "the owner"]], [[t, "The weight"], [q, "The quantity"]]);
+      if (bad) return bad;
       return act("backload.addLine", { id, unitNo: f.unitNo, contents: f.contents, owner: f.owner, kg: Math.round(t * 1000), reason, quantity: moves || reason === "Off-hire" ? q : null, stockId: moves && f.stockId ? +f.stockId : null, rentalId: reason === "Off-hire" && f.rentalId ? +f.rentalId : null }, { done: `${f.unitNo} added`, describe: { title: `Unit ${f.unitNo} added`, sub: `${f.contents}, ${f.tonnes} t`, where: `Backload ${b.number}` } });
     }}>
       <Pick label="Why it goes back" value={reason} onChange={(e) => { setReason(e.target.value as Reason); set({ ...f, stockId: "", rentalId: "" }); }} options={["Waste", "Return", "Repair", "Off-hire"]} />
@@ -84,7 +86,7 @@ export function Step({ id, to }: { id: number; to: "checked" | "loaded" }) {
   const [by, setBy] = useState(to === "checked" ? refs.user.name : "Vessel master");
   if (!b) return <Gone what="manifest" />;
   return (
-    <PopForm title={to === "checked" ? "Mark as checked" : "Mark as loaded"} sub={`${b.number}, ${plural(b.lines.length, "unit")}`} submit={to === "checked" ? "Mark as checked" : "Mark as loaded"} run={() => act("backload.step", { id, to, by }, { done: `${b.number} ${to}`, describe: { title: `${b.number} ${to}`, where: "Backload" } })}>
+    <PopForm title={to === "checked" ? "Mark as checked" : "Mark as loaded"} sub={`${b.number}, ${plural(b.lines.length, "unit")}`} submit={to === "checked" ? "Mark as checked" : "Mark as loaded"} run={async () => lacks([[by, "who did it"]]) ?? act("backload.step", { id, to, by }, { done: `${b.number} ${to}`, describe: { title: `${b.number} ${to}`, where: "Backload" } })}>
       <Suggest label={to === "checked" ? "Checked by" : "Loaded by"} options={[...refs.people.map((p) => p.name), "Vessel master"]} value={by} onChange={(e) => setBy(e.target.value)} />
       <div className="note">{to === "checked" ? "No more units can be added after this." : "Every unit on the manifest is on deck."}</div>
     </PopForm>

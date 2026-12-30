@@ -1,16 +1,18 @@
-import { and, eq, inArray, lte } from "drizzle-orm";
-import { getDb, schema as t } from "@/db";
+import { getDb } from "@/db";
 import type { Role } from "@/db/schema";
-import type { Session } from "@/lib/auth";
 import { now } from "@/lib/clock";
 import { addDays, addMonths, local, monthStart } from "@/lib/dates";
-import { appUrl, sendMail } from "@/lib/mail";
+import { appUrl, post, type Mail } from "@/lib/mail";
+import { letterOf } from "@/lib/letter";
+import { once } from "@/lib/once";
+import { Refuse, touch } from "@/actions/engine";
 import { reportPdf } from "@/lib/pdf";
 import { reportXlsx } from "@/lib/xlsx";
 import { REPORTS } from "@/lib/reports";
 import { nextRun } from "@/lib/schedule";
 import { remind } from "@/actions/money";
 import { buildReport, periodText } from "./report";
+import { seenBy } from "./session";
 import { getContractors } from "./tables";
 
 /** Monthly reports cover the month that has ended. The others cover the last seven days. */
@@ -21,54 +23,66 @@ export function covers(every: "monday" | "day" | "month", on: string) {
 /** Sends every report whose time has come. Each person gets what their role may see. */
 export async function sendReports() {
   const db = await getDb(), at = now();
-  const due = await db.select().from(t.reportSchedules).where(lte(t.reportSchedules.nextAt, at));
+  const due = await db.reportSchedules.find({ nextAt: { $lte: at } });
   let sent = 0;
   for (const x of due) {
     // Taking the turn first means two callers never send the same report twice.
-    const [mine] = await db.update(t.reportSchedules).set({ nextAt: nextRun(x.every, x.time, at) })
-      .where(and(eq(t.reportSchedules.id, x.id), eq(t.reportSchedules.nextAt, x.nextAt))).returning();
+    const mine = await db.reportSchedules.take({ id: x.id, nextAt: x.nextAt }, { nextAt: nextRun(x.every, x.time, at) });
     if (!mine) continue;
     try {
-      const [company] = await db.select().from(t.companies).where(eq(t.companies.id, x.companyId));
-      const sites = await db.select().from(t.sites).where(eq(t.sites.companyId, x.companyId)).orderBy(t.sites.id);
-      const people = await db.select().from(t.users).where(and(eq(t.users.companyId, x.companyId), inArray(t.users.email, x.recipients)));
+      const seen = await seenBy(db, x.companyId);
+      // A paused company skips its turn, so nothing piles up for later.
+      if (!seen || seen.company.pausedAt) continue;
+      const people = await db.users.find({ companyId: x.companyId, email: { $in: x.recipients } });
       // An address outside the team gets the copy without money.
       const roleOf = (email: string): Role | null => { const p = people.find((u) => u.email === email); return p ? (p.status === "active" ? p.role : null) : "Field"; };
-      const span = covers(x.every, local(x.nextAt).date);
-      const copies = new Map<Role, { filename: string; content: Buffer }[]>();
+      const span = covers(x.every, local(x.nextAt).date), copies = new Map<Role, NonNullable<Mail["attachments"]>>(), mails: Mail[] = [];
       for (const email of x.recipients) {
         const role = roleOf(email);
         if (!role || (role === "Field" && x.report === "statement") || (role === "Finance" && x.report === "backload")) continue;
         if (!copies.has(role)) {
-          const s: Session = { company, sites, user: { id: 0, name: "Loadline", email: "", role, siteId: null, readAlerts: [] } };
-          const r = await buildReport(s, { report: x.report, ...span, siteId: null, showIn: "USD", parts: REPORTS[x.report].parts, contractorId: null });
+          const r = await once(() => buildReport(seen.role(role), { report: x.report, ...span, siteId: null, showIn: "USD", parts: REPORTS[x.report].parts, contractorId: null }));
           const name = `${r.title}, ${r.period}`;
           copies.set(role, await Promise.all(x.formats.map(async (f) => ({ filename: `${name}.${f === "PDF" ? "pdf" : "xlsx"}`, content: Buffer.from(f === "PDF" ? await reportPdf(r) : await reportXlsx(r)) }))));
         }
-        await sendMail(db, {
-          companyId: x.companyId, to: email, subject: `${REPORTS[x.report].title}, ${periodText(span.from, span.to)}`,
-          body: `The report for ${company.name} is attached.\n\nChange who gets it, or stop it, at ${appUrl()}/reports\n\nLoadline`, attachments: copies.get(role),
+        const title = REPORTS[x.report].title, period = periodText(span.from, span.to);
+        mails.push({
+          companyId: x.companyId, to: email, subject: `${title}, ${period}`, attachments: copies.get(role),
+          ...letterOf({ company: seen.company.name, heading: title, parts: [{ text: `The report for ${period} is attached.` }, { button: "Open reports", href: `${appUrl()}/reports` }], foot: `Change who gets it, or stop it, at ${appUrl()}/reports` }),
         });
-        sent++;
       }
-      await db.insert(t.reportRuns).values({ companyId: x.companyId, report: x.report, at, by: "Loadline" });
-    } catch (e) { console.error(`Scheduled report ${x.id} failed`, e); }
+      await db.transaction(async (tx) => { await touch(tx, x.companyId, { by: null, who: "Loadline" }); if (mails.length) await post(tx, mails); await tx.reportRuns.add({ companyId: x.companyId, report: x.report, at, by: "Loadline" }); });
+      sent += mails.length;
+    } catch (e) {
+      // The turn is given back, so the next try is in ten minutes and not next week.
+      console.error(`Scheduled report ${x.id} failed`, e);
+      await db.reportSchedules.set({ id: x.id, nextAt: mine.nextAt }, { nextAt: new Date(+at + 10 * 60000) });
+    }
   }
   return sent;
 }
 
-/** Late invoices are raised with finance the day after they fall due, then once a week. */
+/** Late invoices are raised with finance the day after they fall due, then once a week. People who switched payment emails off are left out. */
 export async function sendReminders() {
-  const db = await getDb(), at = now(), on = local(at).date;
+  const db = await getDb(), at = now(), { date: on, time } = local(at);
+  if (time < "06:00") return 0;
   let sent = 0;
-  for (const { id: companyId } of await db.select({ id: t.companies.id }).from(t.companies)) {
+  for (const { id: companyId } of await db.companies.find({ pausedAt: null })) await once(async () => {
     for (const con of await getContractors(companyId)) for (const inv of con.invoices) {
       if (inv.balance <= 0 || inv.dueOn >= on || (inv.remindedOn && addDays(inv.remindedOn, 7) > on)) continue;
-      const mails: Omit<Parameters<typeof sendMail>[1], "companyId">[] = [];
-      try { await db.transaction((tx) => remind({ tx, companyId, mail: (m) => void mails.push(m) }, inv, con, on)); } catch { continue; }
-      for (const m of mails) await sendMail(db, { companyId, ...m });
-      sent++;
+      try {
+        sent += await db.transaction(async (tx) => {
+          // Someone may have paid, or another server may have sent it, since the list was read.
+          const now = await tx.invoices.one({ id: inv.id, remindedOn: inv.remindedOn, dueOn: inv.dueOn });
+          if (!now) return 0;
+          const mails: Mail[] = [];
+          await touch(tx, companyId, { by: null, who: "Loadline" });
+          await remind({ tx, companyId, mail: (m) => void mails.push({ companyId, ...m }) }, now, con, on, true);
+          if (mails.length) await post(tx, mails);
+          return mails.length ? 1 : 0;
+        });
+      } catch (e) { if (!(e instanceof Refuse)) console.error(`The reminder for invoice ${inv.id} failed`, e); }
     }
-  }
+  });
   return sent;
 }

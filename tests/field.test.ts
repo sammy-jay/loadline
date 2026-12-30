@@ -1,23 +1,23 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { and, eq, sample, t } from "./setup";
+import { sample } from "./setup";
 import { activityFor } from "./helpers";
 
 let x: Awaited<ReturnType<typeof sample>>;
 beforeAll(async () => { x = await sample(); });
-const load = async (number: string) => (await x.db.select().from(t.backloads).where(eq(t.backloads.number, number)))[0];
+const load = async (number: string) => (await x.db.backloads.find({ number }))[0];
 
 describe("receiving a backload", () => {
   it("adds returns to the yard, ends off-hires and leaves missing units out", async () => {
     const b = await load("BL-0418");
-    const lines = await x.db.select().from(t.backloadLines).where(eq(t.backloadLines.backloadId, b.id));
+    const lines = await x.db.backloadLines.find({ backloadId: b.id });
     const missing = lines.find((l) => l.unitNo === "TWU-3120")!, casing = lines.find((l) => l.unitNo === "TWU-3126")!, welding = lines.find((l) => l.unitNo === "TWU-3115")!;
-    const of = async (id: number) => (await x.db.select().from(t.stock).where(eq(t.stock.id, id)))[0].onHand;
+    const of = async (id: number) => (await x.db.stock.find({ id }))[0].onHand;
     const [c0, r0] = [await of(casing.toStockId!), await of(missing.toStockId!)];
     await x.refused("nkem", "backload.receive", { id: b.id, receivedBy: "Nkem Adu" }, /role/);
     expect(await x.act("sola", "backload.receive", { id: b.id, missing: [missing.id], receivedBy: "Sola Hart" })).toMatchObject({ joined: 14, rentalsEnded: 1 });
     expect(await of(casing.toStockId!)).toBe(c0 + 14);
     expect(await of(missing.toStockId!)).toBe(r0);
-    expect((await x.db.select().from(t.rentals).where(eq(t.rentals.id, welding.rentalId!)))[0].returnedOn).toBe("2026-12-28");
+    expect((await x.db.rentals.find({ id: welding.rentalId! }))[0].returnedOn).toBe("2026-12-28");
     await x.refused("sola", "backload.receive", { id: b.id, receivedBy: "Sola Hart" }, /already received/);
   });
   it("takes a new load from packing to the yard", async () => {
@@ -58,7 +58,7 @@ describe("stock", () => {
   });
   it("closes a transfer when the other site receives it", async () => {
     const s = await x.stock("Hydraulic hose", "Okun Alpha"), [yard] = (await x.as("sola")).sites;
-    const open = async () => (await x.db.select().from(t.deliveries).where(eq(t.deliveries.siteId, yard.id))).filter((d) => d.status !== "received" && d.supplier === "Okun Alpha").length;
+    const open = async () => (await x.db.deliveries.find({ siteId: yard.id })).filter((d) => d.status !== "received" && d.supplier === "Okun Alpha").length;
     const before = await open();
     await x.act("ebi", "stock.issue", { id: s.id, quantity: 3, toSiteId: yard.id });
     expect(await open()).toBe(before + 1);
@@ -70,22 +70,22 @@ describe("stock", () => {
 describe("AGO", () => {
   const ledger = async () => {
     const [, rig] = (await x.as("tari")).sites;
-    const days = (await x.db.select().from(t.agoDays).where(eq(t.agoDays.siteId, rig.id))).sort((a, b) => a.on.localeCompare(b.on));
-    const tanks = (await x.db.select().from(t.tanks).where(eq(t.tanks.siteId, rig.id))).reduce((n, k) => n + k.litres, 0);
+    const days = (await x.db.agoDays.find({ siteId: rig.id })).sort((a, b) => a.on.localeCompare(b.on));
+    const tanks = (await x.db.tanks.find({ siteId: rig.id })).reduce((n, k) => n + k.litres, 0);
     days.slice(1).forEach((d, i) => expect(d.opening, d.on).toBe(days[i].opening + days[i].received - days[i].used));
     const last = days.at(-1)!;
     expect(last.opening + last.received - last.used).toBe(tanks);
     return tanks;
   };
-  const service = async (name: string) => (await x.db.select().from(t.agoServices).where(eq(t.agoServices.name, name)))[0];
+  const service = async (name: string) => (await x.db.agoServices.find({ name }))[0];
   const cells = async (on: string) => {
-    const names = new Map((await x.db.select().from(t.agoServices)).map((s) => [s.id, s.name]));
-    return Object.fromEntries((await x.db.select().from(t.agoUses).where(eq(t.agoUses.on, on))).map((u) => [names.get(u.serviceId)!, u.litres]));
+    const names = new Map((await x.db.agoServices.find({})).map((s) => [s.id, s.name]));
+    return Object.fromEntries((await x.db.agoUses.find({ on })).map((u) => [names.get(u.serviceId)!, u.litres]));
   };
-  const total = async (on: string) => (await x.db.select().from(t.agoDays).where(eq(t.agoDays.on, on)))[0]?.used;
+  const total = async (on: string) => (await x.db.agoDays.find({ on }))[0]?.used;
 
   it("shares every sample day over the services without a litre missing", async () => {
-    for (const d of await x.db.select().from(t.agoDays)) {
+    for (const d of await x.db.agoDays.find({})) {
       const own = Object.values(await cells(d.on));
       expect(own.reduce((n, v) => n + v, 0), d.on).toBe(d.used);
       expect(Math.min(...own)).toBeGreaterThanOrEqual(0);
@@ -104,11 +104,11 @@ describe("AGO", () => {
     // Correcting one cell keeps its note and only moves the difference.
     await x.act("ebi", "ago.log", { siteId: rig.id, on: "2026-12-28", lines: [{ serviceId: crane.id, litres: 200 }] });
     expect(await ledger()).toBe(start - 25);
-    expect((await x.db.select().from(t.agoUses).where(and(eq(t.agoUses.on, "2026-12-28"), eq(t.agoUses.serviceId, crane.id))))[0].note).toBe("Crane 1");
+    expect((await x.db.agoUses.find({ on: "2026-12-28", serviceId: crane.id }))[0].note).toBe("Crane 1");
   });
   it("takes new lines out of a day that only has a total", async () => {
     const [, rig] = (await x.as("tari")).sites, crane = await service("Cranes"), camp = await service("Camp"), start = await ledger();
-    await x.db.delete(t.agoUses).where(eq(t.agoUses.on, "2026-12-05"));
+    await x.db.agoUses.remove({ on: "2026-12-05" });
     const log = (more: object) => x.act("ebi", "ago.log", { siteId: rig.id, on: "2026-12-05", lines: [], ...more });
     await log({ lines: [{ serviceId: crane.id, litres: 500 }] });
     expect([await total("2026-12-05"), await ledger()]).toEqual([8000, start]);
@@ -123,7 +123,7 @@ describe("AGO", () => {
     expect(await ledger()).toBe(start - 100);
   });
   it("refuses what cannot be right", async () => {
-    const [yard, rig] = (await x.as("tari")).sites, crane = await service("Cranes"), [tankY] = await x.db.select().from(t.tanks).where(eq(t.tanks.siteId, yard.id));
+    const [yard, rig] = (await x.as("tari")).sites, crane = await service("Cranes"), tankY = (await x.db.tanks.one({ siteId: yard.id }))!;
     const line = [{ serviceId: crane.id, litres: 10 }];
     await x.refused("ebi", "ago.log", { siteId: rig.id, on: "2026-12-29", lines: line }, /future/);
     await x.refused("ebi", "ago.log", { siteId: rig.id, on: "2026-12-28", lines: [{ serviceId: crane.id, litres: 1e6 }] }, /in the tanks/);
@@ -133,9 +133,9 @@ describe("AGO", () => {
     await x.refused("amara", "ago.log", { siteId: rig.id, on: "2026-12-28", lines: line }, /role/);
   });
   it("keeps old entries when a service leaves the sheet", async () => {
-    const all = (await x.db.select().from(t.agoServices)).sort((a, b) => a.sort - b.sort), sent = all.filter((s) => s.name !== "Cranes").map(({ id, name }) => ({ id, name }));
+    const all = (await x.db.agoServices.find({})).sort((a, b) => a.sort - b.sort), sent = all.filter((s) => s.name !== "Cranes").map(({ id, name }) => ({ id, name }));
     await x.act("ebi", "ago.services", { services: [...sent.slice(1), { ...sent[0], name: "Generators" }, { name: "Forklift" }] });
-    const now = (await x.db.select().from(t.agoServices)).sort((a, b) => a.sort - b.sort);
+    const now = (await x.db.agoServices.find({})).sort((a, b) => a.sort - b.sort);
     expect(now.find((s) => s.name === "Cranes")).toMatchObject({ hidden: true });
     expect(now.filter((s) => !s.hidden).at(-1)!.name).toBe("Forklift");
     expect((await cells("2026-12-27")).Generators).toBeGreaterThan(0);
@@ -145,7 +145,7 @@ describe("AGO", () => {
     await x.refused("ebi", "ago.services", { services: [{ name: "Camp" }, { name: "camp" }] }, /twice/);
   });
   it("keeps the ledger and the tanks equal", async () => {
-    const [, rig] = (await x.as("tari")).sites, [tank] = await x.db.select().from(t.tanks).where(eq(t.tanks.siteId, rig.id));
+    const [, rig] = (await x.as("tari")).sites, tank = (await x.db.tanks.one({ siteId: rig.id }))!;
     const start = await ledger();
     await x.act("ebi", "ago.in", { tankId: tank.id, litres: 5000, supplier: "Tidewell Marine", waybill: "WB-1" });
     expect(await ledger()).toBe(start + 5000);
@@ -155,7 +155,7 @@ describe("AGO", () => {
     await x.refused("ebi", "ago.in", { tankId: tank.id, litres: 10, supplier: "Tidewell Marine", on: "2026-12-30" }, /future/);
   });
   it("puts a short delivery right once it is accepted", async () => {
-    const [d] = (await x.db.select().from(t.agoDeliveries)).filter((v) => v.short === 650), start = await ledger();
+    const [d] = (await x.db.agoDeliveries.find({})).filter((v) => v.short === 650), start = await ledger();
     await x.act("tari", "ago.query", { id: d.id, to: "Tidewell Marine", message: "650 L short" });
     await x.act("tari", "ago.accept", { id: d.id });
     expect(await ledger()).toBe(start - 650);

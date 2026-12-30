@@ -1,19 +1,20 @@
 import { Suspense, type ReactNode } from "react";
 import { cookies } from "next/headers";
 import { requireSession } from "@/lib/auth";
-import { loadShell } from "@/data/shell";
+import { readView } from "@/data/views";
 import { LiveProvider } from "@/components/live";
 import { Nav } from "@/components/nav";
+import { Notices } from "@/components/notices";
 import { Pops } from "@/components/pops";
 
 export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const s = await requireSession();
-  const refs = await loadShell(s);
-  const small = (await cookies()).get("menu")?.value === "small";
+  const first = (await readView(s, "shell", {}))!;
+  const jar = await cookies(), small = jar.get("menu")?.value === "small", seen = (jar.get("notices")?.value ?? "").split(".").map(Number).filter(Boolean);
   return (
-    <LiveProvider refs={refs}>
-      <div className="app"><Nav small={small} /><main className="panel">{children}</main></div>
+    <LiveProvider first={first}>
+      <div className="app"><Nav small={small} /><main className="panel"><Notices seen={seen} />{children}</main></div>
       <Suspense><Pops /></Suspense>
     </LiveProvider>
   );

@@ -37,12 +37,12 @@ export function Backload({ rows }: { rows: BackloadRow[] }) {
     <Tabs value={tab} onPick={(k) => { setTab(k); pick(""); }} items={[["all", "All", rows.length], ["packing", "Packing", getting.length], ["sailing", "Sailing", sailing.length], ["received", "Received", back.length]]}><Find label="Item, unit, serial, waybill" value={find} onChange={setFind} width={220} /></Tabs>
     <div className="split">
       <div className="main">
-        {list.length ? <div className="scroll"><table className="tbl wide two-line">
+        {list.length ? <div className="scroll"><table className="tbl wide two-line rows">
           <thead><tr>{([["Manifest", 32], ["Date", 18], ["Units", 12, 1], ["Weight", 14, 1], ["Status", 24, 1]] as [string, number, number?][]).map(([h, w, r]) => <th key={h} className={r ? "r" : undefined} style={{ width: `${w}%` }}>{h}</th>)}</tr></thead>
           <tbody>{list.map((b) => <PickRow key={b.id} on={b === sel} onPick={() => toggle(b)}>
-            <th><button className="row-btn" aria-pressed={b === sel} onClick={() => toggle(b)}>{b.number}</button><span className="s">{b.vessel}</span></th><td>{dayOrToday(b.sailOn, today)}</td><td className="r">{b.lines.length}</td><td className="r">{tonnes(b.kg)}</td>
-            <td className="r"><Pill tone={LOAD[b.status][1]}>{LOAD[b.status][0]}</Pill></td></PickRow>)}</tbody></table></div>
-          : <Empty title={find ? `Nothing matches "${find}"` : rows.length ? "No loads here" : "No backloads yet"}>{!rows.length && can.backload && <>Start a manifest and add units as they are packed.<div><PopLink m="new-manifest" className="btn primary">New manifest</PopLink></div></>}</Empty>}
+            <th className="t"><button className="row-btn" aria-pressed={b === sel} onClick={() => toggle(b)}>{b.number}</button><span className="s">{b.vessel}</span><span className="ph">{dayOrToday(b.sailOn, today)}, {plural(b.lines.length, "unit")}</span></th><td>{dayOrToday(b.sailOn, today)}</td><td className="r">{b.lines.length}</td><td className="r v1">{tonnes(b.kg)}</td>
+            <td className="r v2"><Pill tone={LOAD[b.status][1]}>{LOAD[b.status][0]}</Pill></td></PickRow>)}</tbody></table></div>
+          : <Empty icon="ship" title={find ? `Nothing matches "${find}"` : rows.length ? "No loads here" : "No backloads yet"}>{!rows.length && can.backload && <>Start a manifest and add units as they are packed.<div><PopLink m="new-manifest" className="btn primary">New manifest</PopLink></div></>}</Empty>}
         {sent.length > 0 && <section className="sec"><Head title="Weight sent back, tonnes" />
           <div className="sent">{sent.map((b) => <div key={b.id}><b className="b">{tonnes(b.kg)}</b><i className={b.status === "sailing" ? "now" : undefined} style={{ height: Math.round((b.kg / most) * 176) }} /><span className="s">{dm(b.sailOn)}</span></div>)}</div></section>}
       </div>

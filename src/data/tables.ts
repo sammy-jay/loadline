@@ -1,44 +1,41 @@
-import { cache } from "react";
-import { and, asc, desc, eq, gte, isNull } from "drizzle-orm";
-import { getDb, schema as t } from "@/db";
+import { getDb, type Row } from "@/db";
+import { reader } from "@/lib/once";
 import { addDays, dm, local } from "@/lib/dates";
 import { now, today } from "@/lib/clock";
 import { agoForecast, averageUse, dueState, reachesMinimum } from "@/lib/calc";
 
-type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
-export type SiteRow = Row<typeof t.sites>;
-export type CompanyRow = Row<typeof t.companies>;
-export type FileRow = Row<typeof t.files>;
-export type StockRow = Row<typeof t.stock>;
-export type DeliveryRow = Row<typeof t.deliveries>;
-export type TankRow = Row<typeof t.tanks>;
-export type LineRow = Row<typeof t.backloadLines>;
-export type HistoryRow = Row<typeof t.history>;
-export type ActivityRow = Row<typeof t.activity>;
-export type MovementRow = Row<typeof t.movements>;
+export type SiteRow = Row<"sites">;
+export type CompanyRow = Row<"companies">;
+export type FileRow = Row<"files">;
+export type StockRow = Row<"stock">;
+export type DeliveryRow = Row<"deliveries">;
+export type TankRow = Row<"tanks">;
+export type LineRow = Row<"backloadLines">;
+export type HistoryRow = Row<"history">;
+export type ActivityRow = Row<"activity">;
+export type MovementRow = Row<"movements">;
 
-export type RentalRow = Row<typeof t.rentals> & { contractor: string; contractorShort: string; contractNo: string };
-export const getRentals = cache(async (companyId: number): Promise<RentalRow[]> => {
+export type RentalRow = Row<"rentals"> & { contractor: string; contractorShort: string; contractNo: string };
+export const getRentals = reader(async (companyId: number): Promise<RentalRow[]> => {
   const db = await getDb();
-  const rows = await db.select({ r: t.rentals, c: t.contractors }).from(t.rentals)
-    .innerJoin(t.contractors, eq(t.contractors.id, t.rentals.contractorId))
-    .where(eq(t.rentals.companyId, companyId)).orderBy(asc(t.rentals.endOn), asc(t.rentals.id));
-  return rows.map(({ r, c }) => ({ ...r, contractor: c.name, contractorShort: c.shortName, contractNo: c.contractNo }));
+  const [rows, cons] = await Promise.all([db.rentals.find({ companyId }, { sort: { endOn: 1, id: 1 } }), db.contractors.find({ companyId })]);
+  const by = new Map(cons.map((c) => [c.id, c]));
+  return rows.map((r) => { const c = by.get(r.contractorId); return { ...r, contractor: c?.name ?? "", contractorShort: c?.shortName ?? "", contractNo: c?.contractNo ?? "" }; });
 });
 
-export type InvoiceRow = Row<typeof t.invoices> & { paid: number; balance: number; paidOn: string | null };
-export type ContractorRow = Row<typeof t.contractors> & {
+export type InvoiceRow = Row<"invoices"> & { paid: number; balance: number; paidOn: string | null };
+export type ContractorRow = Row<"contractors"> & {
   certified: number; paid: number; balance: number;
   /** The unpaid invoice that falls due first. */
   next: InvoiceRow | null;
   invoices: InvoiceRow[];
 };
-export const getContractors = cache(async (companyId: number): Promise<ContractorRow[]> => {
+export const getContractors = reader(async (companyId: number): Promise<ContractorRow[]> => {
   const db = await getDb();
   const [cons, invs, pays] = await Promise.all([
-    db.select().from(t.contractors).where(eq(t.contractors.companyId, companyId)).orderBy(asc(t.contractors.id)),
-    db.select().from(t.invoices).where(eq(t.invoices.companyId, companyId)).orderBy(asc(t.invoices.dueOn), asc(t.invoices.id)),
-    db.select().from(t.payments).where(eq(t.payments.companyId, companyId)).orderBy(asc(t.payments.paidOn)),
+    db.contractors.find({ companyId }, { sort: { id: 1 } }),
+    db.invoices.find({ companyId }, { sort: { dueOn: 1, id: 1 } }),
+    db.payments.find({ companyId }, { sort: { paidOn: 1 } }),
   ]);
   const rows = cons.map((c) => {
     const invoices = invs.filter((i) => i.contractorId === c.id).map((i) => {
@@ -55,18 +52,18 @@ export const getContractors = cache(async (companyId: number): Promise<Contracto
   return rows.sort((a, b) => due(a).localeCompare(due(b)) || a.id - b.id);
 });
 
-export const getStock = cache(async (companyId: number): Promise<StockRow[]> =>
-  (await getDb()).select().from(t.stock).where(eq(t.stock.companyId, companyId)).orderBy(asc(t.stock.id)));
+export const getStock = reader(async (companyId: number): Promise<StockRow[]> =>
+  (await getDb()).stock.find({ companyId }, { sort: { id: 1 } }));
 
-export const getDeliveries = cache(async (companyId: number): Promise<DeliveryRow[]> =>
-  (await getDb()).select().from(t.deliveries).where(eq(t.deliveries.companyId, companyId)).orderBy(asc(t.deliveries.dueOn), asc(t.deliveries.id)));
+export const getDeliveries = reader(async (companyId: number): Promise<DeliveryRow[]> =>
+  (await getDb()).deliveries.find({ companyId }, { sort: { dueOn: 1, id: 1 } }));
 
-export type BackloadRow = Row<typeof t.backloads> & { lines: LineRow[]; from: SiteRow; to: SiteRow; kg: number };
-export const getBackloads = cache(async (companyId: number): Promise<BackloadRow[]> => {
+export type BackloadRow = Row<"backloads"> & { lines: LineRow[]; from: SiteRow; to: SiteRow; kg: number };
+export const getBackloads = reader(async (companyId: number): Promise<BackloadRow[]> => {
   const db = await getDb();
   const [rows, lines, sites] = await Promise.all([
-    db.select().from(t.backloads).where(eq(t.backloads.companyId, companyId)).orderBy(desc(t.backloads.sailOn), desc(t.backloads.id)),
-    db.select().from(t.backloadLines).where(eq(t.backloadLines.companyId, companyId)).orderBy(asc(t.backloadLines.line), asc(t.backloadLines.id)),
+    db.backloads.find({ companyId }, { sort: { sailOn: -1, id: -1 } }),
+    db.backloadLines.find({ companyId }, { sort: { line: 1, id: 1 } }),
     getSites(companyId),
   ]);
   return rows.map((b) => {
@@ -75,33 +72,33 @@ export const getBackloads = cache(async (companyId: number): Promise<BackloadRow
   });
 });
 
-export const getSites = cache(async (companyId: number): Promise<SiteRow[]> =>
-  (await getDb()).select().from(t.sites).where(eq(t.sites.companyId, companyId)).orderBy(asc(t.sites.id)));
-export const getTanks = cache(async (companyId: number): Promise<TankRow[]> =>
-  (await getDb()).select().from(t.tanks).where(eq(t.tanks.companyId, companyId)).orderBy(asc(t.tanks.id)));
+export const getSites = reader(async (companyId: number): Promise<SiteRow[]> =>
+  (await getDb()).sites.find({ companyId }, { sort: { id: 1 } }));
+export const getTanks = reader(async (companyId: number): Promise<TankRow[]> =>
+  (await getDb()).tanks.find({ companyId }, { sort: { id: 1 } }));
 
-export const getFiles = cache(async (companyId: number): Promise<FileRow[]> =>
-  (await getDb()).select().from(t.files).where(and(eq(t.files.companyId, companyId), isNull(t.files.removedAt))).orderBy(desc(t.files.addedOn), desc(t.files.id)));
+export const getFiles = reader(async (companyId: number): Promise<FileRow[]> =>
+  (await getDb()).files.find({ companyId, removedAt: null }, { sort: { addedOn: -1, id: -1 } }));
 
-export const getHistory = cache(async (companyId: number, entity: HistoryRow["entity"]): Promise<HistoryRow[]> =>
-  (await getDb()).select().from(t.history).where(and(eq(t.history.companyId, companyId), eq(t.history.entity, entity))).orderBy(desc(t.history.at), desc(t.history.id)));
+export const getHistory = reader(async (companyId: number, entity: HistoryRow["entity"]): Promise<HistoryRow[]> =>
+  (await getDb()).history.find({ companyId, entity }, { sort: { at: -1, id: -1 } }));
 
-export type AgoDelivery = Row<typeof t.agoDeliveries> & { tank: string; siteId: number };
-export type AgoDip = Row<typeof t.agoDips> & { tank: string; siteId: number };
-export type AgoDay = Row<typeof t.agoDays> & { closing: number };
+export type AgoDelivery = Row<"agoDeliveries"> & { tank: string; siteId: number };
+export type AgoDip = Row<"agoDips"> & { tank: string; siteId: number };
+export type AgoDay = Row<"agoDays"> & { closing: number };
 export type AgoSite = {
   site: SiteRow; tanks: TankRow[]; days: AgoDay[]; deliveries: AgoDelivery[]; dips: AgoDip[];
   litres: number; capacity: number; average: number; minimumOn: string | null; forecast: { on: string; litres: number }[];
 };
 /** One entry for each place that burns AGO. */
-export const getAgo = cache(async (companyId: number, minimum: number): Promise<AgoSite[]> => {
+export const getAgo = reader(async (companyId: number, minimum: number): Promise<AgoSite[]> => {
   const db = await getDb();
   const from = addDays(today(), -400);
   const [sites, tanks, days, deliveries, dips] = await Promise.all([
     getSites(companyId), getTanks(companyId),
-    db.select().from(t.agoDays).where(and(eq(t.agoDays.companyId, companyId), gte(t.agoDays.on, from))).orderBy(asc(t.agoDays.on)),
-    db.select().from(t.agoDeliveries).where(and(eq(t.agoDeliveries.companyId, companyId), gte(t.agoDeliveries.on, from))).orderBy(desc(t.agoDeliveries.on), desc(t.agoDeliveries.id)),
-    db.select().from(t.agoDips).where(and(eq(t.agoDips.companyId, companyId), gte(t.agoDips.on, from))).orderBy(desc(t.agoDips.at), desc(t.agoDips.id)),
+    db.agoDays.find({ companyId, on: { $gte: from } }, { sort: { on: 1 } }),
+    db.agoDeliveries.find({ companyId, on: { $gte: from } }, { sort: { on: -1, id: -1 } }),
+    db.agoDips.find({ companyId, on: { $gte: from } }, { sort: { at: -1, id: -1 } }),
   ]);
   const clock = local(now());
   const gone = (+clock.time.slice(0, 2) * 60 + +clock.time.slice(3)) / 1440;
@@ -122,11 +119,11 @@ export const getAgo = cache(async (companyId: number, minimum: number): Promise<
 });
 
 export type AgoService = { id: number; name: string; hidden: boolean };
-export const getAgoServices = cache(async (companyId: number): Promise<AgoService[]> =>
-  (await getDb()).select({ id: t.agoServices.id, name: t.agoServices.name, hidden: t.agoServices.hidden }).from(t.agoServices).where(eq(t.agoServices.companyId, companyId)).orderBy(asc(t.agoServices.sort), asc(t.agoServices.id)));
+export const getAgoServices = reader(async (companyId: number): Promise<AgoService[]> =>
+  (await (await getDb()).agoServices.find({ companyId }, { sort: { sort: 1, id: 1 } })).map(({ id, name, hidden }) => ({ id, name, hidden })));
 /** Litres for each service and day, oldest first. */
-export const getAgoUses = cache(async (companyId: number) =>
-  (await getDb()).select({ siteId: t.agoUses.siteId, on: t.agoUses.on, serviceId: t.agoUses.serviceId, litres: t.agoUses.litres, note: t.agoUses.note }).from(t.agoUses).where(and(eq(t.agoUses.companyId, companyId), gte(t.agoUses.on, addDays(today(), -400)))).orderBy(asc(t.agoUses.on)));
+export const getAgoUses = reader(async (companyId: number) =>
+  (await (await getDb()).agoUses.find({ companyId, on: { $gte: addDays(today(), -400) } }, { sort: { on: 1 } })).map(({ siteId, on, serviceId, litres, note }) => ({ siteId, on, serviceId, litres, note })));
 
 /** "KLU-0080 lifting certificate.pdf" becomes "Lifting certificate". */
 export function paperName(f: { name: string }) {

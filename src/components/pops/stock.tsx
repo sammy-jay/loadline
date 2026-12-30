@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
+import { useDraft } from "../draft";
 import { useLive } from "../live";
 import { closePop, Field, Pick, Suggest } from "../ui";
-import { Gone, PopForm } from "./base";
+import { Gone, PopForm, lacks } from "./base";
 import { num, parseNumber } from "@/lib/format";
 import { local } from "@/lib/dates";
 
@@ -26,6 +27,8 @@ export function AddStock({ id, to }: { id?: number; to?: number }) {
       if (q === null) return "Quantity must be a number";
       const minimum = f.minimum ? parseNumber(f.minimum) : 0;
       if (minimum === null) return "Minimum must be a number";
+      const bad = lacks([[f.name, "the material"]], [[q, "The quantity"]]);
+      if (bad) return bad;
       return act("stock.add", { name: f.name, siteId: +f.siteId, quantity: q, waybill: f.waybill, serial: f.serial, receivedBy: f.receivedBy, unit: here?.unit ?? f.unit, minimum }, {
         done: `${num(q)} ${name.toLowerCase()} added`, describe: { title: `${name} added, ${num(q)}`, sub: f.waybill ? `Waybill ${f.waybill}` : site, where: "Inventory" },
       });
@@ -56,6 +59,8 @@ export function IssueStock({ id }: { id: number }) {
     <PopForm title="Issue stock" sub={`${s.name}, ${site}`} submit="Issue stock" run={async () => {
       if (q === null) return "Quantity must be a number";
       const to = refs.sites.find((x) => String(x.id) === f.goes);
+      const bad = lacks(to ? [] : [[f.to, "who it goes to"]], [[q, "The quantity"]]) ?? (left < 0 ? `Only ${num(s.onHand)} ${s.unit} on hand` : null);
+      if (bad) return bad;
       return act("stock.issue", { id, quantity: q, toSiteId: to?.id, to: to ? undefined : f.to }, { done: `${num(q)} ${s.shortName.toLowerCase()} issued`, describe: { title: `${s.shortName} issued, ${num(q)}`, sub: `To ${to?.name ?? f.to}`, where: `Inventory, ${site}` } });
     }}>
       <div className="grid2"><Field label={`Quantity, ${s.unit}`} value={f.quantity} onChange={(e) => set({ ...f, quantity: e.target.value })} inputMode="decimal" autoFocus />
@@ -69,8 +74,9 @@ export function IssueStock({ id }: { id: number }) {
 export function CountStock({ id }: { id: number }) {
   const { refs, act, waiting } = useLive();
   const s = refs.stock.find((x) => x.id === id);
-  const [f, set] = useState({ count: "", note: "" });
+  const [f, set] = useState({ count: "", note: "" }), [seen, setSeen] = useState(s?.onHand);
   if (!s) return <Gone what="material" />;
+  const moved = seen !== s.onHand ? `${s.changedBy ?? "Someone"} changed this from ${num(seen ?? 0)} to ${num(s.onHand)} ${s.unit} while you had it open.` : null;
   const own = waiting.findLast((w) => w.action === "stock.count" && (w.payload as { id: number }).id === id);
   const shown = own ? (own.payload as { count: number }).count : s.onHand;
   const q = parseNumber(f.count), site = refs.sites.find((x) => x.id === s.siteId)?.name;
@@ -78,6 +84,7 @@ export function CountStock({ id }: { id: number }) {
   return (
     <PopForm title="Count stock" sub={`${s.name}, ${site}`} submit="Save count" run={async () => {
       if (q === null) return "The count must be a number";
+      if (moved) { setSeen(s.onHand); return `${moved} Save again if your count is the newer one.`; }
       return act("stock.count", { id, count: q, was: s.onHand, note: f.note }, { done: "Count saved", describe: { title: `${s.shortName} counted, ${num(q)} ${s.unit}`, sub: `Was ${num(s.onHand)} ${s.unit}`, where: `Inventory, ${site}` } });
     }}>
       {task && <div className="note yellow">A new count was asked for. {task.assignee} was asked to do it.</div>}
@@ -91,13 +98,12 @@ export function CountStock({ id }: { id: number }) {
 export function EditStock({ id }: { id: number }) {
   const { refs, act } = useLive();
   const s = refs.stock.find((x) => x.id === id);
-  const [f, set] = useState({ name: s?.name ?? "", serial: s?.serial ?? "", unit: s?.unit ?? "", minimum: String(s?.minimum ?? 0) });
+  const { f, seen, on } = useDraft({ name: s?.name ?? "", serial: s?.serial ?? "", unit: s?.unit ?? "", minimum: String(s?.minimum ?? 0) });
   if (!s) return <Gone what="material" />;
-  const on = (k: keyof typeof f) => (e: { target: { value: string } }) => set({ ...f, [k]: e.target.value });
   return (
     <PopForm title="Change details" sub={refs.sites.find((x) => x.id === s.siteId)?.name} submit="Save changes" run={async () => {
       const minimum = parseNumber(f.minimum);
-      return minimum === null ? "The minimum must be a number" : act("stock.edit", { id, ...f, minimum });
+      return minimum === null ? "The minimum must be a number" : act("stock.edit", { id, ...f, minimum }, { was: { ...seen, minimum: Number(seen.minimum) } });
     }}>
       <Field label="Material" value={f.name} onChange={on("name")} autoFocus />
       <Field label="Serial or batch" value={f.serial} onChange={on("serial")} />
@@ -128,7 +134,7 @@ export function SyncConflict({ id }: { id: string }) {
   const [keep, setKeep] = useState<"mine" | "theirs" | "recount">("recount");
   const [note, setNote] = useState("");
   const c = w?.conflict;
-  if (!w || !c) return <Gone what="decision" />;
+  if (!w || c?.kind !== "count") return <Gone what="decision" />;
   const mine = (w.payload as { note?: string }).note;
   const at = (x: string) => { const l = local(x); return l.date === refs.today ? `Today, ${l.time}` : `${l.date}, ${l.time}`; };
   const Row = ({ k, who, when, what, value }: { k: typeof keep; who: string; when: string; what: string; value: string }) => (

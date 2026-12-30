@@ -1,13 +1,13 @@
 import { beforeAll, expect, it } from "vitest";
-import { eq, sample, t } from "./setup";
+import { sample } from "./setup";
 import { FIELDS, matchColumns } from "@/lib/import";
 import { checkedImport, getImport } from "@/data/imports";
 import { plainXlsx, readSheet } from "@/lib/read-sheet";
 import type { ImportKind } from "@/db/schema";
 
 let x: Awaited<ReturnType<typeof sample>>, company: number, id: number;
-beforeAll(async () => { x = await sample(); company = (await x.as("tari")).company.id; [{ id }] = await x.db.select({ id: t.imports.id }).from(t.imports); });
-const all = async () => (await x.db.select().from(t.stock).where(eq(t.stock.companyId, company))).map(({ changedAt, changedBy, changeNote, ...s }) => s).sort((a, b) => a.id - b.id);
+beforeAll(async () => { x = await sample(); company = (await x.as("tari")).company.id; id = (await x.db.imports.one({}))!.id; });
+const all = async () => (await x.db.stock.find({ companyId: company })).map(({ changedAt, changedBy, changeNote, ...s }) => s).sort((a, b) => a.id - b.id);
 
 it("finds the rows that need a fix in the sample file", async () => {
   const { rows } = await checkedImport(company, (await getImport(company, id))!);
@@ -31,7 +31,7 @@ it("imports the ready rows, then the fixed ones, and undoes all of it", async ()
   await x.refused("tari", "import.undo", { id }, /already undone/);
 });
 it("does not undo an import whose stock has been used", async () => {
-  const [im] = await x.db.insert(t.imports).values({ companyId: company, kind: "inventory", filename: "a.csv", sheet: "CSV", columns: ["Material", "Quantity", "Location"], rows: [["Rope", "10", "Onne yard"]], mapping: matchColumns("inventory", ["Material", "Quantity", "Location"]), matched: 3, createdBy: "Tari Briggs", createdAt: new Date(), fixes: { 2: { serial: "R-1" } } }).returning();
+  const im = await x.db.imports.add({ companyId: company, kind: "inventory", filename: "a.csv", sheet: "CSV", columns: ["Material", "Quantity", "Location"], rows: [["Rope", "10", "Onne yard"]], mapping: matchColumns("inventory", ["Material", "Quantity", "Location"]), matched: 3, createdBy: "Tari Briggs", createdAt: new Date(), fixes: { 2: { serial: "R-1" } } });
   const { rows } = await checkedImport(company, im);
   if (rows[0].state === "fix") await x.act("tari", "import.fix", { id: im.id, fixes: [{ row: 2, field: rows[0].problem!.field, value: rows[0].problem!.suggest || "R-1" }] });
   await x.act("tari", "import.apply", { id: im.id });

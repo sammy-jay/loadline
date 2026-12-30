@@ -1,8 +1,7 @@
-import { and, asc, eq, isNull, ne } from "drizzle-orm";
-import { action, amount, find, id, maybe, nextCode, Refuse, t, text, z, type Ctx } from "./engine";
+import { action, amount, find, id, maybe, nextCode, Refuse, text, z, type Ctx, type Row } from "./engine";
 import { num } from "@/lib/format";
 
-type Stock = typeof t.stock.$inferSelect;
+type Stock = Row<"stock">;
 export const qty = (n: number, unit: string) => `${num(n, 2)} ${unit}`;
 const place = (c: Ctx, siteId: number) => {
   const s = c.s.sites.find((x) => x.id === siteId);
@@ -14,16 +13,16 @@ export async function move(c: Ctx, s: Stock, by: number, m: { movement: string; 
   const onHand = Math.round((s.onHand + by) * 1000) / 1000;
   if (onHand < 0) throw new Refuse(`Only ${qty(s.onHand, s.unit)} of ${s.shortName.toLowerCase()} on hand`);
   const who = m.by ?? c.s.user.name;
-  await c.tx.update(t.stock).set({ onHand, changedAt: c.at, changedBy: who === "Automatic" ? "Loadline" : who, changeNote: m.note }).where(eq(t.stock.id, s.id));
-  await c.tx.insert(t.movements).values({ companyId: c.companyId, stockId: s.id, title: m.title ?? s.shortName, movement: m.movement, note: m.note, reference: m.reference, quantity: by, by: who, at: c.at });
+  await c.tx.stock.set({ id: s.id }, { onHand, changedAt: c.at, changedBy: who === "Automatic" ? "Loadline" : who, changeNote: m.note });
+  await c.tx.movements.add({ companyId: c.companyId, stockId: s.id, title: m.title ?? s.shortName, movement: m.movement, note: m.note, reference: m.reference, quantity: by, by: who, at: c.at });
   return onHand;
 }
 export async function findOrAdd(c: Ctx, name: string, siteId: number, more: Partial<Stock> = {}): Promise<Stock> {
-  const here = await c.tx.select().from(t.stock).where(and(eq(t.stock.companyId, c.companyId), eq(t.stock.siteId, siteId)));
+  const here = await c.tx.stock.find({ companyId: c.companyId, siteId });
   const same = here.find((x) => x.name.toLowerCase() === name.toLowerCase()) ?? here.find((x) => more.serial && x.serial.toLowerCase() === more.serial.toLowerCase());
   if (same) return same;
   const code = (await nextCode(c, "stock", "MAT", 101, 4))();
-  const [row] = await c.tx.insert(t.stock).values({ companyId: c.companyId, siteId, code, name, shortName: name.split(",")[0], unit: more.unit || "off", serial: more.serial ?? "", minimum: more.minimum ?? 0, atRepair: more.atRepair ?? 0 }).returning();
+  const row = await c.tx.stock.add({ companyId: c.companyId, siteId, code, name, shortName: name.split(",")[0], unit: more.unit || "off", serial: more.serial ?? "", minimum: more.minimum ?? 0, atRepair: more.atRepair ?? 0 });
   return row;
 }
 
@@ -36,13 +35,13 @@ export const stockActions = {
       const s = await findOrAdd(c, i.name, i.siteId, { serial: i.serial ?? "", unit: i.unit ?? "off", minimum: i.minimum ?? 0 });
       const by = i.receivedBy ?? c.s.user.name;
       const after = await move(c, s, i.quantity, { movement: `Received at ${site.name}`, note: `${num(i.quantity, 2)} received at ${site.name}`, reference: i.waybill, by });
-      if (!s.serial && i.serial) await c.tx.update(t.stock).set({ serial: i.serial }).where(eq(t.stock.id, s.id));
-      if (i.waybill) await c.tx.update(t.deliveries).set({ status: "received" }).where(and(eq(t.deliveries.companyId, c.companyId), eq(t.deliveries.waybill, i.waybill)));
+      if (!s.serial && i.serial) await c.tx.stock.set({ id: s.id }, { serial: i.serial });
+      if (i.waybill) await c.tx.deliveries.set({ companyId: c.companyId, waybill: i.waybill }, { status: "received" });
       else {
         // A transfer between sites has no waybill, so it is matched by material and quantity.
-        const open = await c.tx.select().from(t.deliveries).where(and(eq(t.deliveries.companyId, c.companyId), eq(t.deliveries.siteId, i.siteId), isNull(t.deliveries.waybill), ne(t.deliveries.status, "received"))).orderBy(asc(t.deliveries.id));
+        const open = await c.tx.deliveries.find({ companyId: c.companyId, siteId: i.siteId, waybill: null, status: { $ne: "received" } }, { sort: { id: 1 } });
         const one = open.find((d) => d.quantity === i.quantity && (d.stockId === s.id || (!d.stockId && d.label.startsWith(`${s.shortName}, `))));
-        if (one) await c.tx.update(t.deliveries).set({ status: "received", stockId: s.id }).where(eq(t.deliveries.id, one.id));
+        if (one) await c.tx.deliveries.set({ id: one.id }, { status: "received", stockId: s.id });
       }
       await c.log({ title: `${s.shortName} received`, sub: i.waybill ? `Inventory, waybill ${i.waybill}` : `Inventory, ${site.name}`, short: `${qty(i.quantity, s.unit)} ${s.shortName.toLowerCase()} received`, before: qty(s.onHand, s.unit), after: qty(after, s.unit), kind: "added", area: "Inventory", entity: "stock", entityId: s.id });
       return { id: s.id, onHand: after };
@@ -59,8 +58,8 @@ export const stockActions = {
       const movement = to ? `Sent to ${to.name}` : `Issued to ${i.to}`;
       const after = await move(c, s, -i.quantity, { movement, note: to ? `${num(i.quantity, 2)} sent to ${to.name}` : `Issued ${qty(i.quantity, s.unit)} to ${i.to}` });
       if (to) {
-        const there = await c.tx.select().from(t.stock).where(and(eq(t.stock.companyId, c.companyId), eq(t.stock.siteId, to.id)));
-        await c.tx.insert(t.deliveries).values({
+        const there = await c.tx.stock.find({ companyId: c.companyId, siteId: to.id });
+        await c.tx.deliveries.add({
           companyId: c.companyId, siteId: to.id, stockId: there.find((x) => x.name === s.name)?.id ?? null, label: `${s.shortName}, ${num(i.quantity, 2)}`, longLabel: `${s.shortName}, ${qty(i.quantity, s.unit)}`,
           quantity: i.quantity, unit: s.unit, supplier: place(c, s.siteId).name, dueOn: c.on, status: "expected",
         });
@@ -80,8 +79,8 @@ export const stockActions = {
       });
       const diff = i.count - s.onHand;
       if (diff) await move(c, s, diff, { movement: "Counted", note: i.note ?? `Counted ${qty(i.count, s.unit)}` });
-      await c.tx.update(t.stock).set({ countedAt: c.at }).where(eq(t.stock.id, s.id));
-      await c.tx.update(t.tasks).set({ doneAt: c.at }).where(and(eq(t.tasks.stockId, s.id), isNull(t.tasks.doneAt)));
+      await c.tx.stock.set({ id: s.id }, { countedAt: c.at });
+      await c.tx.tasks.set({ stockId: s.id, doneAt: null }, { doneAt: c.at });
       await c.log({ title: `${s.shortName} counted`, sub: `Inventory, ${site.name}`, short: `${s.shortName} counted`, before: qty(s.onHand, s.unit), after: qty(i.count, s.unit), kind: "changed", area: "Inventory", entity: "stock", entityId: s.id, detail: i.note ? { reason: i.note } : undefined });
     },
   }),
@@ -93,9 +92,9 @@ export const stockActions = {
       const site = place(c, s.siteId);
       if (i.keep === "mine" && s.onHand !== i.count) {
         await move(c, s, i.count - s.onHand, { movement: "Counted", note: `Counted ${qty(i.count, s.unit)}`, by: i.by });
-        await c.tx.update(t.stock).set({ countedAt: c.at }).where(eq(t.stock.id, s.id));
+        await c.tx.stock.set({ id: s.id }, { countedAt: c.at });
       }
-      if (i.keep === "recount") await c.tx.insert(t.tasks).values({ companyId: c.companyId, stockId: s.id, title: `Count ${s.shortName.toLowerCase()} again at ${site.name}`, assignee: i.by, createdAt: c.at });
+      if (i.keep === "recount") await c.tx.tasks.add({ companyId: c.companyId, stockId: s.id, title: `Count ${s.shortName.toLowerCase()} again at ${site.name}`, assignee: i.by, createdAt: c.at });
       const after = i.keep === "mine" ? i.count : s.onHand;
       await c.log({
         title: i.keep === "recount" ? `New count asked for, ${s.shortName.toLowerCase()}` : `Two counts of ${s.shortName.toLowerCase()} settled`, sub: `Inventory, ${site.name}`, before: `${qty(i.count, s.unit)} or ${qty(s.onHand, s.unit)}`,
@@ -110,7 +109,7 @@ export const stockActions = {
       const s = await find(c, "stock", i.id, "The material");
       if (i.quantity > s.atRepair) throw new Refuse(`Only ${num(s.atRepair)} at repair`);
       const after = await move(c, s, i.quantity, { movement: "Back from repair", note: `${num(i.quantity)} back from repair` });
-      await c.tx.update(t.stock).set({ atRepair: s.atRepair - i.quantity }).where(eq(t.stock.id, s.id));
+      await c.tx.stock.set({ id: s.id }, { atRepair: s.atRepair - i.quantity });
       await c.log({ title: `${s.shortName} back from repair`, sub: `Inventory, ${place(c, s.siteId).name}`, before: qty(s.onHand, s.unit), after: qty(after, s.unit), kind: "changed", area: "Inventory", entity: "stock", entityId: s.id });
     },
   }),
@@ -119,7 +118,11 @@ export const stockActions = {
     input: z.object({ id, name: text("the material"), serial: maybe(60), unit: text("the unit", 20), minimum: z.number({ error: "The minimum must be a number" }).min(0, "The minimum cannot be below zero") }),
     async run(c, i) {
       const s = await find(c, "stock", i.id, "The material");
-      await c.tx.update(t.stock).set({ name: i.name, shortName: i.name === s.name ? s.shortName : i.name.split(",")[0], serial: i.serial ?? "", unit: i.unit, minimum: i.minimum }).where(eq(t.stock.id, s.id));
+      Object.assign(i, await c.merge({ title: s.name, entity: "stock", entityId: s.id }, {
+        name: { label: "Name", now: s.name, mine: i.name }, serial: { label: "Serial or batch", now: s.serial || null, mine: i.serial },
+        unit: { label: "Unit", now: s.unit, mine: i.unit }, minimum: { label: "Minimum", now: s.minimum, mine: i.minimum, say: (v) => num(Number(v)) },
+      }));
+      await c.tx.stock.set({ id: s.id }, { name: i.name, shortName: i.name === s.name ? s.shortName : i.name.split(",")[0], serial: i.serial ?? "", unit: i.unit, minimum: i.minimum });
       const rows = [["Name", s.name, i.name], ["Serial or batch", s.serial, i.serial ?? ""], ["Unit", s.unit, i.unit], ["Minimum", num(s.minimum), num(i.minimum)]].filter(([, a, b]) => a !== b).map(([what, before, after]) => ({ what, before: before || "Blank", after: after || "Blank" }));
       if (rows.length) await c.log({ title: `${s.shortName} details changed`, sub: `Inventory, ${s.code}`, before: rows[0].before, after: rows[0].after, kind: "changed", area: "Inventory", entity: "stock", entityId: s.id, detail: { rows } });
     },

@@ -8,7 +8,10 @@ The design is a 47-artboard canvas, "Loadline operator design". This plan turns 
 | Topic | Choice | Why |
 | --- | --- | --- |
 | App | Next.js App Router, React, TypeScript | One codebase for the landing page, app and API |
-| Data | Postgres through Drizzle. PGlite (Postgres in a local folder) when `DATABASE_URL` is empty | Runs with no setup, same SQL in production |
+| Data | MongoDB. A local copy runs by itself when `MONGODB_URI` is empty | Runs with no setup, same database in production |
+| Live updates | React Query for what is on screen, one open connection per browser that says when to fetch again | No refreshing, and only the changed page is read |
+| Editing together | Each change carries the values it started from. A clash is shown to the person, never settled quietly | Nobody loses what they entered |
+| Email | Any SMTP mailbox. Emails are written to the database first, then sent, and tried again if the mailbox is down | No alert is lost, and the mailbox can change |
 | Money | Whole cents and kobo, in the currency billed. The exchange rate is only used for combined totals | Matches the Settings screen |
 | Sign-in | Email and password, server-side sessions | No outside service needed |
 | Changes | Every write goes through one endpoint, `/api/do`, with a client id | Lets the same change run online, or wait offline and be sent once |
@@ -16,7 +19,7 @@ The design is a 47-artboard canvas, "Loadline operator design". This plan turns 
 
 ## Stages
 
-1. Foundation: design tokens, icons, menu, header, tables, pop-ups, database, sample company
+1. Foundation: design tokens, icons, menu, header, tables, pop-ups, database
 2. Getting in: landing page, sign in, company set-up, invites, password reset
 3. Daily view: Overview, Calendar (month and week), Search, Alerts
 4. Field: Rentals, Inventory, AGO tracker, Backload
@@ -24,9 +27,12 @@ The design is a 47-artboard canvas, "Loadline operator design". This plan turns 
 6. Records: Files, Reports (PDF, Excel, scheduled), Activity log, Excel import with undo
 7. Company: Team, roles, Settings
 8. Offline: saved copy, waiting changes, conflict decisions
-9. Checks: calculation tests, end-to-end tests, screenshot comparison with the design
+9. Together: live updates, who is online, clashes, email alerts and the morning summary
+10. Phones and tablets: bottom bar, lists in place of tables, pop-ups from the bottom
+11. Owner dashboard: every company and person, pausing, notices, messages, emails and an owner log, with its own sign-in
+12. Checks: calculation tests, end-to-end tests, screenshot comparison with the design
 
 ## Before real use
 
-- Set `DATABASE_URL`, `SMTP_URL`, `APP_URL` and `CRON_SECRET`, and remove `DEMO_NOW` and `DEMO_DATA`
-- Move uploaded files from the local `storage` folder to shared storage if more than one server runs
+- Set `MONGODB_URI`, `APP_URL`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`. The README says where each one comes from
+- Set `CONTACT_EMAIL` and `LEGAL_NAME`, and have the privacy and terms pages checked

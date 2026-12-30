@@ -30,16 +30,16 @@ export function Manifest({ b, outcomes }: { b: BackloadRow; outcomes: string[] }
     <div className="print-head"><h1>Backload manifest {b.number}</h1><p>{company.name}. {b.vessel}, {b.from.name} to {b.to.port}. Waybill {b.waybill}.</p></div>
     <section className="steps">{steps(b).map((x) => <div key={x.name}><Step done={x.done} now={x.now} size={20} /><span><b>{x.name}</b><span className="s">{x.name === "Received" && got ? `${x.by}, ${got.date === today ? got.time : dm(got.date)}` : note(x)}</span></span></div>)}</section>
     {b.lines.length ? <>
-      <section className="sec line" style={{ padding: "16px 28px 18px" }}>
+      <section className="sec deck-sec">
         <Head title="Deck plan"><span className="deck-key">{byReason(b.lines).map((r) => <span key={r.reason}><span className={`dot ${r.tone}`} />{r.reason} {r.text}</span>)}</span></Head>
-        <div className="scroll"><div className="deck" style={{ minWidth: 190 + b.lines.length * 82 }}><div>{b.lines.map((l) => <div key={l.id} className={`unit ${reasonTone(l.reason)}${l.missing ? " gone" : ""}`} style={{ flex: `${(l.kg / 1000).toFixed(1)} 1 60px` }} title={l.contents}><span className="between"><b className="b">{l.line}</b><span className="s">{tonnes(l.kg)}</span></span><span>{l.unitNo}</span></div>)}</div><div className="bridge">Bridge</div></div></div>
+        <div className="scroll"><div className="deck" style={{ "--min": `${190 + b.lines.length * 82}px` } as never}><div>{b.lines.map((l) => <div key={l.id} className={`unit ${reasonTone(l.reason)}${l.missing ? " gone" : ""}`} style={{ flex: `${(l.kg / 1000).toFixed(1)} 1 60px` }} title={l.contents}><span className="between"><b className="b">{l.line}</b><span className="s">{tonnes(l.kg)}</span></span><span>{l.unitNo}</span></div>)}</div><div className="bridge">Bridge</div></div></div>
       </section>
-      <div className="scroll"><table className="tbl wide" style={{ "--h": "56px" } as never}>
+      <div className="scroll"><table className="tbl wide rows" style={{ "--h": "56px" } as never}>
         <thead><tr>{([["Line", 5], ["Unit", 12], ["Contents", 23], ["Owner", 20], ["Weight", 9, 1], ["Reason", 11], ["What happens to inventory", 20]] as [string, number, number?][]).map(([h, w, r]) => <th key={h} className={r ? "r" : undefined} style={{ width: `${w}%` }}>{b.status === "received" && w === 20 && h !== "Owner" ? "What happened to inventory" : h}</th>)}</tr></thead>
-        <tbody>{b.lines.map((l, n) => <tr key={l.id}><th className="m">{l.line}</th><td><b>{l.unitNo}</b></td><td>{l.contents}</td><td className="m">{l.owner}</td><td className="r">{tonnes(l.kg)}</td><td><span className={`dot ${reasonTone(l.reason)}`} />{l.reason}</td>
-          <td><span className="between"><span className={l.missing ? "red" : undefined}>{outcomes[n]}</span>{packing && can.sign && <button className="link no-print" onClick={() => act("backload.removeLine", { id: l.id }, { done: `${l.unitNo} taken off` })}>Take off</button>}</span></td></tr>)}
-          <tr className="sum"><th /><td>{plural(b.lines.length, "unit")}</td><td /><td /><td className="r">{tonnes(b.kg)}</td><td /><td /></tr></tbody></table></div>
+        <tbody>{b.lines.map((l, n) => <tr key={l.id}><th className="m">{l.line}</th><td className="t"><b>{l.unitNo}</b><span className="ph">{l.contents}</span><span className="ph">{l.owner}</span></td><td>{l.contents}</td><td className="m">{l.owner}</td><td className="r v1">{tonnes(l.kg)}</td><td className="v2 s-ph"><span className={`dot ${reasonTone(l.reason)}`} />{l.reason}</td>
+          <td className="ln"><span className="between"><span className={l.missing ? "red" : undefined}>{outcomes[n]}</span>{packing && can.sign && <button className="link no-print" onClick={() => act("backload.removeLine", { id: l.id }, { done: `${l.unitNo} taken off` })}>Take off</button>}</span></td></tr>)}
+          <tr className="sum"><th /><td className="t">{plural(b.lines.length, "unit")}</td><td /><td /><td className="r v1">{tonnes(b.kg)}</td><td /><td /></tr></tbody></table></div>
       <div className="print-sign"><span>Vessel master</span><span>Received at {b.to.port}</span></div>
-    </> : <Empty title="No units on this manifest yet">Add each skip, basket or container as it is packed.{can.sign && <div><PopLink m="add-unit" id={b.id} className="btn primary">Add a unit</PopLink></div>}</Empty>}
+    </> : <Empty icon="ship" title="No units on this manifest yet">Add each skip, basket or container as it is packed.{can.sign && <div><PopLink m="add-unit" id={b.id} className="btn primary">Add a unit</PopLink></div>}</Empty>}
   </>;
 }

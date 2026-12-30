@@ -1,22 +1,18 @@
-import { and, eq } from "drizzle-orm";
-import { getDb, schema as t } from "@/db";
-import type { Tx } from "@/actions/engine";
+import { getDb, type DB, type Row } from "@/db";
 import { checkRows, type World } from "@/lib/import";
 
-export type ImportRow = typeof t.imports.$inferSelect;
+export type ImportRow = Row<"imports">;
 /** The sites, contractors and serial numbers an import is compared with. */
-export async function importWorld(db: Tx | Awaited<ReturnType<typeof getDb>>, companyId: number, im: Pick<ImportRow, "kind" | "dateOrder">): Promise<World> {
-  const sites = await db.select({ id: t.sites.id, name: t.sites.name }).from(t.sites).where(eq(t.sites.companyId, companyId));
-  const contractors = await db.select({ id: t.contractors.id, name: t.contractors.name, key: t.contractors.contractNo }).from(t.contractors).where(eq(t.contractors.companyId, companyId));
-  const existing = im.kind === "inventory" ? await db.select({ id: t.stock.id, key: t.stock.serial }).from(t.stock).where(eq(t.stock.companyId, companyId))
-    : im.kind === "rentals" ? await db.select({ id: t.rentals.id, key: t.rentals.serial }).from(t.rentals).where(eq(t.rentals.companyId, companyId))
-      : contractors;
-  return { sites, contractors, existing, order: im.dateOrder };
+export async function importWorld(db: DB, companyId: number, im: Pick<ImportRow, "kind" | "dateOrder">): Promise<World> {
+  const sites = await db.sites.find({ companyId });
+  const contractors = (await db.contractors.find({ companyId })).map(({ id, name, contractNo }) => ({ id, name, key: contractNo }));
+  const existing = im.kind === "contractors" ? contractors : (await (im.kind === "inventory" ? db.stock : db.rentals as unknown as DB["stock"]).find({ companyId })).map((x) => ({ id: x.id, key: x.serial }));
+  return { sites: sites.map(({ id, name }) => ({ id, name })), contractors, existing, order: im.dateOrder };
 }
 export async function getImport(companyId: number, id: number) {
   if (!Number.isInteger(id)) return null;
   const db = await getDb();
-  const [im] = await db.select().from(t.imports).where(and(eq(t.imports.id, id), eq(t.imports.companyId, companyId)));
+  const im = await db.imports.one({ id, companyId });
   return im ?? null;
 }
 export async function checkedImport(companyId: number, im: ImportRow) {

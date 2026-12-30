@@ -1,5 +1,4 @@
-import { eq } from "drizzle-orm";
-import { action, find, id, perform, Refuse, t, z, type Actions, type Ctx } from "./engine";
+import { action, find, id, perform, Refuse, z, type Actions, type Ctx } from "./engine";
 import type { Session } from "@/lib/auth";
 import { can } from "@/lib/roles";
 import { rentalActions } from "./rentals";
@@ -22,7 +21,7 @@ const all: Actions = {
       const def = all[undo.action];
       if (def.need !== "any" && !can(c.s.user.role, def.need[0], def.need[1])) throw new Refuse("Your role cannot put this back", 403);
       const out = await def.run(c, def.input.parse(undo.payload));
-      await c.tx.update(t.activity).set({ detail: { ...row.detail, undo: undefined } }).where(eq(t.activity.id, row.id));
+      await c.tx.activity.set({ id: row.id }, { detail: { ...row.detail, undo: undefined } });
       return out;
     },
   }),

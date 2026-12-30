@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Icon } from "./icons";
 
 /** Details beside a list. It is only there while something is picked, and closes with the cross, Escape or a second click on the row. */
-export function Panel({ name, onClose, children }: { name: string; onClose(): void; children: ReactNode }) {
+export function Panel({ name, onClose, className = "", children }: { name: string; onClose(): void; className?: string; children: ReactNode }) {
   const box = useRef<HTMLElement>(null), close = useRef(() => {});
   useEffect(() => {
     close.current = () => {
@@ -24,8 +24,8 @@ export function Panel({ name, onClose, children }: { name: string; onClose(): vo
     return () => document.removeEventListener("keydown", key);
   }, []);
   return <>
-    <div className="aside-veil" onClick={() => close.current()} />
-    <aside ref={box} className="aside closable" aria-label={name}><div className="stick">
+    <div className={`aside-veil ${className}`} onClick={() => close.current()} />
+    <aside ref={box} className={`aside closable ${className}`} aria-label={name}><div className="stick">
       <button className="close" aria-label="Close details" title="Close (Esc)" onClick={() => close.current()}><Icon name="close" size={16} /></button>
       {children}
     </div></aside>

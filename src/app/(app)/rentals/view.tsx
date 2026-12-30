@@ -53,14 +53,14 @@ export function Rentals({ rows }: { rows: Row[] }) {
     </Tabs>
     <div className="split">
       <div className="main">
-        {list.length && view === "schedule" && tab !== "returned" ? <Schedule rows={list} today={today} pick={(id) => pick(String(id))} /> : list.length ? <div className="scroll"><table className="tbl wide two-line">
+        {list.length && view === "schedule" && tab !== "returned" ? <Schedule rows={list} today={today} pick={(id) => pick(String(id))} /> : list.length ? <div className="scroll"><table className="tbl wide two-line rows">
           <thead><tr>{([["Equipment", 30], ["Contractor", 21], [tab === "returned" ? "Returned" : "Off-hire", 12], ["Days", 9, 1], ["Cost to date", 15, 1], ["Status", 13, 1]] as [string, number, number?][]).map(([h, w, r]) => <th key={h} className={r ? "r" : undefined} style={{ width: `${w}%` }}>{h}</th>)}</tr></thead>
           <tbody>{list.map((r) => (
             <PickRow key={r.id} on={r === sel} onPick={() => toggle(r)}>
-              <th><button className="row-btn" aria-pressed={r === sel} onClick={() => toggle(r)}>{r.name}</button><span className="s">{r.code}, {r.serial}</span></th><td>{r.contractor}</td><td>{dm(r.returnedOn ?? r.endOn)}</td>
-              <td className="r">{r.days}</td><td className="r"><b>{say(r, r.cost)}</b></td><td className="r"><Pill tone={r.state.tone}>{r.state.label}</Pill></td>
+              <th className="t"><button className="row-btn" aria-pressed={r === sel} onClick={() => toggle(r)}>{r.name}</button><span className="s wide-only">{r.code}, {r.serial}</span><span className="ph">{r.contractor}</span><span className="ph">{r.returnedOn ? `Returned ${dm(r.returnedOn)}` : `Off-hire ${dm(r.endOn)}`}, {plural(r.days, "day")}</span></th><td>{r.contractor}</td><td>{dm(r.returnedOn ?? r.endOn)}</td>
+              <td className="r">{r.days}</td><td className="r v1"><b>{say(r, r.cost)}</b></td><td className="r v2"><Pill tone={r.state.tone}>{r.state.label}</Pill></td>
             </PickRow>))}</tbody></table></div>
-          : <Empty title={find ? `Nothing matches "${find}"` : tab === "hire" ? "Nothing is on hire yet" : tab === "late" ? "Nothing is late" : tab === "ending" ? "Nothing ends in the next 7 days" : "Nothing has been returned yet"}>
+          : <Empty icon="timer" title={find ? `Nothing matches "${find}"` : tab === "hire" ? "Nothing is on hire yet" : tab === "late" ? "Nothing is late" : tab === "ending" ? "Nothing ends in the next 7 days" : "Nothing has been returned yet"}>
             {find ? "Try the name, serial number, waybill or contractor." : tab === "hire" && can.rentals && <>Add the first rental, or bring in the sheet you use today.<div><PopLink m="add-rental" className="btn primary">Add rental</PopLink></div></>}</Empty>}
       </div>
       {sel && <Panel name={sel.name} onClose={() => pick("")}><Side key={sel.id} r={sel} say={say} edit={can.rentals} today={today} /></Panel>}

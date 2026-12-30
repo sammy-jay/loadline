@@ -1,9 +1,13 @@
+import type { Clash } from "./same";
+
 /** The copy kept on this computer: changes waiting to be sent, and the records for searching. */
 export type Waiting = {
   id: string; userId: number; kind: "do" | "file"; action: string; payload: unknown; madeAt: string;
   title: string; sub: string; where: string; by: string; bytes: number;
   file?: Blob; fileName?: string;
-  state: "waiting" | "conflict" | "refused"; error?: string; conflict?: CountConflict;
+  /** What the fields held when the person started, so nobody else's change is overwritten later. */
+  was?: Record<string, unknown>; take?: string[];
+  state: "waiting" | "conflict" | "refused"; error?: string; conflict?: CountConflict | Clash;
 };
 export type CountConflict = { kind: "count"; stockId: number; name: string; site: string; unit: string; was: number; mine: number; theirs: { value: number; by: string; at: string | null; note: string } };
 

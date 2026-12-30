@@ -90,14 +90,14 @@ export function Inventory({ rows, moves, movedToday, received }: { rows: Row[]; 
     </Tabs>
     <div className="split">
       <div className="main">
-        {view === "moves" ? <Moves rows={moves.filter((m) => matches(find, m.title, m.movement, m.reference, m.by))} today={today} /> : list.length ? <div className="scroll"><table className="tbl wide two-line">
+        {view === "moves" ? <Moves rows={moves.filter((m) => matches(find, m.title, m.movement, m.reference, m.by))} today={today} /> : list.length ? <div className="scroll"><table className="tbl wide two-line rows">
           <thead><tr>{([["Material", 30], ["Location", 14], ["On hand", 10, 1], ["Against minimum", 18], [byBill ? "Waybill" : "Expected", 17], ["Status", 11, 1]] as [string, number, number?][]).map(([h, w, r]) => <th key={h} className={r ? "r" : undefined} style={{ width: `${w}%` }}>{h}</th>)}</tr></thead>
           <tbody>{list.map((r) => (
             <PickRow key={r.id} on={r === sel} onPick={() => toggle(r)}>
-              <th><button className="row-btn" aria-pressed={r === sel} onClick={() => toggle(r)}>{r.name}</button><span className="s">{[r.code, r.serial].filter(Boolean).join(", ")}</span></th><td>{sites.find((s) => s.id === r.siteId)?.name}</td>
-              <td className="r"><b>{num(r.onHand)}</b></td><td>{r.minimum ? <div className="level-row"><div className="level"><div className={r.state.tone === "red" ? "red" : undefined} style={{ width: `${stockBar(r.onHand, r.minimum)}%` }} /><i /></div><span className="s">{num(r.minimum)}</span></div> : <span className="m">No minimum</span>}</td><td>{byBill ? <Mark text={bills(r).find((b) => b.toLowerCase().includes(find.trim().toLowerCase())) ?? ""} find={find.trim()} /> : expected(r, today)}</td><td className="r"><Pill tone={r.state.tone}>{r.state.label}</Pill></td>
+              <th className="t"><button className="row-btn" aria-pressed={r === sel} onClick={() => toggle(r)}>{r.name}</button><span className="s wide-only">{[r.code, r.serial].filter(Boolean).join(", ")}</span><span className="ph">{sites.find((s) => s.id === r.siteId)?.name}</span>{(byBill || expected(r, today)) && <span className="ph">{byBill ? bills(r).find((b) => b.toLowerCase().includes(find.trim().toLowerCase())) : expected(r, today)}</span>}</th><td>{sites.find((s) => s.id === r.siteId)?.name}</td>
+              <td className="r v1"><b>{num(r.onHand)}</b>{r.minimum > 0 && <span className="pi m"> of {num(r.minimum)}</span>}</td><td>{r.minimum ? <div className="level-row"><div className="level"><div className={r.state.tone === "red" ? "red" : undefined} style={{ width: `${stockBar(r.onHand, r.minimum)}%` }} /><i /></div><span className="s">{num(r.minimum)}</span></div> : <span className="m">No minimum</span>}</td><td>{byBill ? <Mark text={bills(r).find((b) => b.toLowerCase().includes(find.trim().toLowerCase())) ?? ""} find={find.trim()} /> : expected(r, today)}</td><td className="r v2"><Pill tone={r.state.tone}>{r.state.label}</Pill></td>
             </PickRow>))}</tbody></table></div>
-          : <Empty title={find ? `Nothing matches "${find}"` : all.length ? "Nothing matches these filters" : "No stock yet"}>{find ? "Try another word, or search in any field." : !all.length && can.inventory && <>Add the first material, or bring in the sheet you use today.<div><LinkBtn href="/import?kind=inventory" className="primary">Import from Excel</LinkBtn></div></>}</Empty>}
+          : <Empty icon="box" title={find ? `Nothing matches "${find}"` : all.length ? "Nothing matches these filters" : "No stock yet"}>{find ? "Try another word, or search in any field." : !all.length && can.inventory && <>Add the first material, or bring in the sheet you use today.<div><LinkBtn href="/import?kind=inventory" className="primary">Import from Excel</LinkBtn></div></>}</Empty>}
       </div>
       {sel && view === "stock" && <Panel name={sel.name} onClose={() => pick("")}><Side key={sel.id} r={sel} site={sites.find((s) => s.id === sel.siteId)?.name ?? ""} today={today} edit={can.inventory} /></Panel>}
     </div>
@@ -105,11 +105,11 @@ export function Inventory({ rows, moves, movedToday, received }: { rows: Row[]; 
 }
 
 function Moves({ rows, today }: { rows: Move[]; today: string }) {
-  if (!rows.length) return <Empty title="No movements to show">Stock that is added, issued, counted or sent back is listed here.</Empty>;
+  if (!rows.length) return <Empty icon="box" title="No movements to show">Stock that is added, issued, counted or sent back is listed here.</Empty>;
   return <>
-    <div className="scroll"><table className="tbl wide two-line">
+    <div className="scroll"><table className="tbl wide two-line rows">
       <thead><tr><th style={{ width: "34%" }}>Material</th><th style={{ width: "26%" }}>Movement</th><th className="r" style={{ width: "12%" }}>Quantity</th><th className="r" style={{ width: "28%" }}>When</th></tr></thead>
-      <tbody>{rows.map((m) => <tr key={m.id}><th><b>{m.title}</b>{m.reference && <span className="s">{m.reference}</span>}</th><td>{m.movement}</td><td className={`r b${m.quantity > 0 ? " up" : ""}`}>{signed(m.quantity)}</td><td className="r">{when(m.at, today)}<span className="s">{m.by}</span></td></tr>)}</tbody></table></div>
+      <tbody>{rows.map((m) => <tr key={m.id}><th className="t"><b>{m.title}</b>{m.reference && <span className="s">{m.reference}</span>}<span className="ph">{m.movement}</span></th><td>{m.movement}</td><td className={`r b v1${m.quantity > 0 ? " up" : ""}`}>{signed(m.quantity)}</td><td className="r v2 s">{when(m.at, today)}<span className="s">{m.by}</span></td></tr>)}</tbody></table></div>
     <p className="foot-link"><Link href="/activity?area=Inventory">See everything in the activity log</Link></p>
   </>;
 }

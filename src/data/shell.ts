@@ -1,9 +1,8 @@
-import { and, eq } from "drizzle-orm";
-import { getDb, schema as t } from "@/db";
+import { getDb } from "@/db";
 import type { Session } from "@/lib/auth";
-import type { Currency, Role } from "@/db/schema";
+import type { Currency } from "@/db/schema";
 import { can } from "@/lib/roles";
-import { now, today } from "@/lib/clock";
+import { today } from "@/lib/clock";
 import { dueState } from "@/lib/calc";
 import { addDays } from "@/lib/dates";
 import { decisions, type Decision } from "./decisions";
@@ -16,19 +15,21 @@ export async function loadShell(s: Session) {
   const id = s.company.id;
   const db = await getDb();
   const money = can(s.user.role, "Service charges", "View");
-  const [rentals, contractors, stock, tanks, deliveries, backloads, ago, services, uses, people, needs, tasks, schedules] = await Promise.all([
+  const [rentals, contractors, stock, tanks, deliveries, backloads, ago, services, uses, people, needs, tasks, schedules, notices] = await Promise.all([
     getRentals(id), getContractors(id), getStock(id), getTanks(id), getDeliveries(id), getBackloads(id), getAgo(id, s.company.agoMinimum), getAgoServices(id), getAgoUses(id),
-    db.select({ id: t.users.id, name: t.users.name, email: t.users.email, role: t.users.role, siteId: t.users.siteId }).from(t.users).where(and(eq(t.users.companyId, id), eq(t.users.status, "active"))).orderBy(t.users.id),
-    decisions(s), db.select().from(t.tasks).where(eq(t.tasks.companyId, id)),
-    db.select().from(t.reportSchedules).where(eq(t.reportSchedules.companyId, id)).orderBy(t.reportSchedules.id),
+    db.users.find({ companyId: id, status: "active" }, { sort: { id: 1 } }),
+    decisions(s), db.tasks.find({ companyId: id }),
+    db.reportSchedules.find({ companyId: id }, { sort: { id: 1 } }),
+    db.notices.find({ companyId: { $in: [null, id] }, endedAt: null }, { sort: { id: -1 }, limit: 20 }),
   ]);
   const on = today();
   const alerts = needs.filter((d) => d.alert);
   return {
-    today: on, now: now().toISOString(), demo: !!process.env.DEMO_NOW,
-    user: s.user as { id: number; name: string; email: string; role: Role; siteId: number | null; readAlerts: string[] },
+    notices: notices.filter((n) => !n.until || n.until > new Date()).slice(0, 3).map(({ id, text, tone }) => ({ id, text, tone })),
+    today: on,
+    user: s.user,
     company: { name: s.company.name, field: s.company.field, fxRate: s.company.fxRate, agoMinimum: s.company.agoMinimum, warnDays: s.company.warnDays, currencies: s.company.currencies },
-    sites: s.sites, people,
+    sites: s.sites, people: people.map(({ id, name, email, role, siteId }) => ({ id, name, email, role, siteId })),
     counts: {
       rentals: rentals.filter((r) => !r.returnedOn).length, inventory: stock.length, backload: backloads.filter((b) => b.status === "sailing").length,
       late: contractors.reduce((n, c) => n + c.invoices.filter((i) => dueState(i.balance, i.dueOn, on).key === "late").length, 0),
@@ -39,7 +40,7 @@ export async function loadShell(s: Session) {
       id: r.id, code: r.code, name: r.name, shortName: r.shortName, serial: r.serial, waybill: r.waybill, contractorId: r.contractorId, siteId: r.siteId,
       startOn: r.startOn, endOn: r.endOn, currency: r.currency, dayRate: r.dayRate, asked: !!r.offHireAskedAt,
     })),
-    stock: stock.map((x) => ({ id: x.id, name: x.name, shortName: x.shortName, unit: x.unit, serial: x.serial, siteId: x.siteId, onHand: x.onHand, minimum: x.minimum, atRepair: x.atRepair })),
+    stock: stock.map((x) => ({ id: x.id, name: x.name, shortName: x.shortName, unit: x.unit, serial: x.serial, siteId: x.siteId, onHand: x.onHand, minimum: x.minimum, atRepair: x.atRepair, changedBy: x.changedBy })),
     tanks,
     deliveries: deliveries.filter((d) => d.status !== "received"),
     invoices: money ? contractors.flatMap((c) => c.invoices.filter((i) => i.balance > 0).map((i) => ({ id: i.id, contractorId: c.id, number: i.number, period: i.period, balance: i.balance, dueOn: i.dueOn, currency: c.currency }))) : [],

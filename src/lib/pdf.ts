@@ -3,7 +3,6 @@ import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { SHEET, tableSizes, textOf, type Cell, type Report, type Table } from "./report-model";
-import type { Paper } from "@/data/paper";
 
 const PAGE = { w: 595.28, h: 841.89 };
 type Weight = 400 | 500 | 600;
@@ -114,29 +113,3 @@ export async function reportPdf(r: Report): Promise<Uint8Array> {
   return b.doc.save();
 }
 
-/** The sheet shown on screen for a sample file, as a PDF. */
-export async function paperPdf(p: Paper, company: string): Promise<Uint8Array> {
-  const b = await board([p.kind, p.number].filter(Boolean).join(" "), company, 600);
-  const L = 34, R = 566, W = R - L;
-  b.sheet();
-  b.text(p.from, L, 44, { size: 14, weight: 600 }); b.text(p.place, L, 62, { size: 11 });
-  b.text(p.kind, R, 44, { size: 14, weight: 600, right: true }); b.text(p.number, R, 62, { weight: 600, right: true });
-  b.box(L, 80, W, 2, INK);
-  let y = 100;
-  p.fields.forEach(([k, v], n) => {
-    const x = n % 2 ? L + W / 2 + 12 : L, wide = W / 2 - 12;
-    b.text(k, x, y + 10, { size: 11, color: MUTED }); b.text(v, x, y + 28, { weight: 600, room: wide }); b.box(x, y + 40, wide, 1, "#9fb3c1");
-    if (n % 2 || n === p.fields.length - 1) y += 46;
-  });
-  const head = () => { b.text(p.head[0], L, y, { size: 11, color: MUTED }); b.text(p.head[1], L + W * 0.6, y, { size: 11, color: MUTED }); b.text(p.head[2], R, y, { size: 11, color: MUTED, right: true }); y += 14; b.box(L, y, W, 1, LINE); };
-  y += 28;
-  if (p.rows.length) head();
-  for (const r of p.rows) {
-    if (y > 790) { b.sheet(); y = 50; head(); }
-    if (r.flag) b.box(R - b.measure(r.c.replaceAll("₦", "N"), 12, 600) - 12, y + 10, b.measure(r.c.replaceAll("₦", "N"), 12, 600) + 12, 22, "#fdf4dc");
-    b.text(r.a, L, y + 21, { room: W * 0.58 }); b.text(r.b, L + W * 0.6, y + 21, { room: W * 0.15 }); b.text(r.c, R - (r.flag ? 6 : 0), y + 21, { right: true, weight: r.flag ? 600 : 400 });
-    y += 42; b.box(L, y, W, 1, "#e9f0f5");
-  }
-  if (p.signed) { y += 60; b.box(L, y, 220, 1, INK); b.text(p.signed.note, L, y + 14, { size: 11 }); }
-  return b.doc.save();
-}

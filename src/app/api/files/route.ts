@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
 import { withSession } from "@/lib/http";
-import { schema as t } from "@/db";
 import { action, perform, Refuse, z, type Actions } from "@/actions/engine";
-import { ending, keep, looksRight, MAX_BYTES, TYPES } from "@/lib/storage";
+import { dropKept, ending, keep, looksRight, MAX_BYTES, TYPES } from "@/lib/storage";
 import { can } from "@/lib/roles";
 
 const meta = z.object({
@@ -33,28 +31,33 @@ export const POST = (req: Request) => withSession(req, async (s) => {
       async run(c, i) {
         const db = c.tx;
         let label = "", sub = "", contractorId: number | null = null;
-        const con = async (id: number) => (await db.select().from(t.contractors).where(and(eq(t.contractors.id, id), eq(t.contractors.companyId, c.companyId))))[0];
-        if (i.entity === "stock") { const [x] = await db.select().from(t.stock).where(and(eq(t.stock.id, i.entityId), eq(t.stock.companyId, c.companyId))); if (x) [label, sub] = [x.shortName, s.sites.find((y) => y.id === x.siteId)?.name ?? ""]; }
-        if (i.entity === "rental") { const [x] = await db.select().from(t.rentals).where(and(eq(t.rentals.id, i.entityId), eq(t.rentals.companyId, c.companyId))); if (x) [label, sub, contractorId] = [x.name, (await con(x.contractorId))?.name ?? "", x.contractorId]; }
+        const con = async (id: number) => db.contractors.one({ id, companyId: c.companyId });
+        if (i.entity === "stock") { const x = await db.stock.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub] = [x.shortName, s.sites.find((y) => y.id === x.siteId)?.name ?? ""]; }
+        if (i.entity === "rental") { const x = await db.rentals.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub, contractorId] = [x.name, (await con(x.contractorId))?.name ?? "", x.contractorId]; }
         if (i.entity === "contractor") { const x = await con(i.entityId); if (x) [label, sub, contractorId] = [`Contract ${x.contractNo}`, x.name, x.id]; }
-        if (i.entity === "invoice") { const [x] = await db.select().from(t.invoices).where(and(eq(t.invoices.id, i.entityId), eq(t.invoices.companyId, c.companyId))); if (x) [label, sub, contractorId] = [`${x.period} charges`, (await con(x.contractorId))?.name ?? "", x.contractorId]; }
-        if (i.entity === "backload") { const [x] = await db.select().from(t.backloads).where(and(eq(t.backloads.id, i.entityId), eq(t.backloads.companyId, c.companyId))); if (x) [label, sub] = [`Backload ${x.number}`, x.vessel]; }
-        if (i.entity === "ago") { const [x] = await db.select().from(t.tanks).where(and(eq(t.tanks.id, i.entityId), eq(t.tanks.companyId, c.companyId))); if (x) [label, sub] = ["AGO dip", x.name]; }
+        if (i.entity === "invoice") { const x = await db.invoices.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub, contractorId] = [`${x.period} charges`, (await con(x.contractorId))?.name ?? "", x.contractorId]; }
+        if (i.entity === "backload") { const x = await db.backloads.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub] = [`Backload ${x.number}`, x.vessel]; }
+        if (i.entity === "ago") { const x = await db.tanks.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub] = ["AGO dip", x.name]; }
         if (!label) throw new Refuse("Pick the record this file belongs to");
         if (i.entity === "invoice" && !can(s.user.role, "Service charges", "View")) throw new Refuse("Your role cannot see invoices", 403);
 
-        const storageKey = await keep(c.companyId, data);
         const row = { name, type: i.type, bytes: file.size, mime: TYPES[ending(name)], storageKey, missing: false, belongsLabel: label, belongsSub: sub, entity: i.entity, entityId: i.entityId, contractorId, addedBy: s.user.name, addedOn: c.on, expiresOn: i.expiresOn ?? null, visibility: i.visibility };
-        let old = i.replaces ? (await db.select().from(t.files).where(and(eq(t.files.id, i.replaces), eq(t.files.companyId, c.companyId))))[0] : undefined;
-        if (!i.replaces && i.type === "Certificate" && contractorId) old = (await db.select().from(t.files).where(and(eq(t.files.companyId, c.companyId), eq(t.files.contractorId, contractorId), eq(t.files.missing, true))))[0];
-        const [saved] = old
-          ? await db.update(t.files).set({ ...row, ...(i.replaces && !old.missing ? { type: old.type, belongsLabel: old.belongsLabel, belongsSub: old.belongsSub, entity: old.entity, entityId: old.entityId, contractorId: old.contractorId, visibility: old.visibility, expiresOn: i.expiresOn ?? old.expiresOn } : {}), versions: old.missing ? 1 : old.versions + 1, removedAt: null }).where(eq(t.files.id, old.id)).returning()
-          : await db.insert(t.files).values({ ...row, companyId: c.companyId, details: i.waybill ? { waybill: i.waybill } : {} }).returning();
+        let old = i.replaces ? await db.files.one({ id: i.replaces, companyId: c.companyId }) : null;
+        if (!i.replaces && i.type === "Certificate" && contractorId) old = await db.files.one({ companyId: c.companyId, contractorId, missing: true }, { id: 1 });
+        const saved = old
+          ? (await db.files.take({ id: old.id }, { ...row, ...(i.replaces && !old.missing ? { type: old.type, belongsLabel: old.belongsLabel, belongsSub: old.belongsSub, entity: old.entity, entityId: old.entityId, contractorId: old.contractorId, visibility: old.visibility, expiresOn: i.expiresOn ?? old.expiresOn } : {}), versions: old.missing ? 1 : old.versions + 1, removedAt: null }))!
+          : await db.files.add({ ...row, companyId: c.companyId, details: i.waybill ? { waybill: i.waybill } : {} });
         await c.log({ title: `${name} ${old && !old.missing ? "replaced" : "added"}`, sub: `Files, ${saved.belongsLabel}`, short: `${i.type} added`, before: old && !old.missing ? old.name : null, after: name, kind: old && !old.missing ? "changed" : "added", area: "Files", entity: "file", entityId: saved.id });
-        return { id: saved.id };
+        return { id: saved.id, key: storageKey };
       },
     }),
   };
-  const out = await perform(upload, s, "file.add", info, { clientId: String(form.get("clientId") ?? "") || undefined, madeAt: String(form.get("madeAt") ?? "") || undefined });
-  return NextResponse.json(out);
+  // The file goes in first. If the change is then refused, or was already made before, this copy goes again.
+  const storageKey = await keep(s.company.id, data);
+  try {
+    const out = await perform(upload, s, "file.add", info, { clientId: String(form.get("clientId") ?? "") || undefined, madeAt: String(form.get("madeAt") ?? "") || undefined });
+    const { id, key } = out.result as { id: number; key: string };
+    if (key !== storageKey) await dropKept(storageKey);
+    return NextResponse.json({ ...out, result: { id } });
+  } catch (e) { await dropKept(storageKey).catch(() => {}); throw e; }
 });

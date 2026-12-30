@@ -36,7 +36,7 @@ export function Preview({ r, o, hidden, months, title }: { r: Report; o: Choices
   };
   const file = (format: string) => `/api/reports?${query({})}&format=${format}`;
   return <>
-    <Top title={title}><LinkBtn href="/reports">All reports</LinkBtn>{can.schedule && <PopLink m="schedule" to={o.report} className="btn">Schedule</PopLink>}<a className="btn" href={file("excel")}>Download Excel</a><a className="btn primary" href={file("pdf")}>Download PDF</a></Top>
+    <Top title={title} crumb={["Reports", "/reports"]}>{can.schedule && <PopLink m="schedule" to={o.report} className="btn">Schedule</PopLink>}<a className="btn" href={file("excel")}>Download Excel</a><a className="btn primary" href={file("pdf")}>Download PDF</a></Top>
     <div className="split report">
       <div className="opts"><section className="sec-table">
         <Head title="Options" />

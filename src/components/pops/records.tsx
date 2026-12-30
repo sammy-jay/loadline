@@ -46,16 +46,17 @@ export function Search() {
   const move = (by: number) => { const n = Math.min(hits.length - 1, Math.max(0, at + by)); setAt(n); list.current?.querySelectorAll(".hit")[n]?.scrollIntoView({ block: "nearest" }); };
   const word = typed.trim().split(/\s+/)[0] ?? "";
   return (
-    <Pop title="Search" width={600} head={
-      <label style={{ display: "flex", alignItems: "center", gap: 10, height: 47, padding: "0 16px", borderBottom: "1px solid var(--line)", color: "var(--muted)" }}>
+    <Pop title="Search" width={600} className="search-pop" head={
+      <label className="search-head">
         <Icon name="search" size={13} />
         <input type="search" aria-label="Search everything" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search everything" role="combobox" aria-expanded={hits.length > 0} aria-controls="hits"
           onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); move(1); } if (e.key === "ArrowUp") { e.preventDefault(); move(-1); } if (e.key === "Enter") go(hits[at]); if (e.key === "Escape") { e.preventDefault(); closePop(); } }}
-          style={{ flex: 1, minWidth: 0, border: 0, outline: 0, background: "transparent", color: "var(--ink)", font: "400 14px var(--font)" }} />
+          />
         <span style={{ fontSize: 11 }} aria-live="polite">{typed.trim() && state !== "busy" ? plural(hits.length, "result") : ""}</span>
+        <button type="button" className="link ph search-off" onClick={closePop}>Cancel</button>
       </label>}>
-      <div style={{ padding: "10px 16px 0" }}><Seg<SearchIn> label="Search in" value={where} onPick={setWhere} items={[["all", "All"], ["name", "Name"], ["serial", "Serial number"], ["waybill", "Waybill"]]} /></div>
-      <div id="hits" ref={list} role="listbox" aria-label="Results" style={{ padding: "4px 6px 10px", maxHeight: "calc(100dvh - 300px)", overflowY: "auto" }}>
+      <div className="search-in"><Seg<SearchIn> label="Search in" value={where} onPick={setWhere} items={[["all", "All"], ["name", "Name"], ["serial", "Serial number"], ["waybill", "Waybill"]]} /></div>
+      <div id="hits" ref={list} role="listbox" aria-label="Results" className="hits">
         {!typed.trim() && <div className="found" style={{ paddingBottom: 8 }}>Type a name, serial number or waybill</div>}
         {typed.trim() && !hits.length && state !== "busy" && <div className="found" style={{ paddingBottom: 8 }}>Nothing matches. Try fewer letters.</div>}
         {hits.map((h, n) => (
@@ -68,7 +69,7 @@ export function Search() {
           </div>
         ))}
       </div>
-      <div className="keys"><span>Up and down to move</span><span>Enter to open</span><span>Esc to close</span>{state === "copy" && <span style={{ marginLeft: "auto" }}>From the copy on this computer</span>}</div>
+      <div className="keys"><span>Up and down to move</span><span>Enter to open</span><span>Esc to close</span>{state === "copy" && <span style={{ marginLeft: "auto" }}>From the copy on this device</span>}</div>
     </Pop>
   );
 }
@@ -116,14 +117,14 @@ export function ActivityDetail({ id }: { id: number }) {
       <div className="body">
         {!d && <p className={error ? "error" : "m"}>{error || "Loading"}</p>}
         {d && <>
-          {rows.length > 0 && <div className="scroll"><table className="tbl end fits" style={{ "--h": "56px" } as never}>
+          {rows.length > 0 && <div className="scroll"><table className="tbl end fits rows" style={{ "--h": "56px" } as never}>
             <thead><tr><th style={{ width: "36%" }}>What changed</th><th style={{ width: "32%" }}>Before</th><th style={{ width: "32%" }}>After</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.what}><th><b>{r.what}</b></th><td>{r.before}</td><td><b>{r.after}</b></td></tr>)}</tbody></table></div>}
+            <tbody>{rows.map((r) => <tr key={r.what}><th className="t"><b>{r.what}</b></th><td className="ln" data-l="Before">{r.before}</td><td className="ln" data-l="After"><b>{r.after}</b></td></tr>)}</tbody></table></div>}
           <div className="grid2"><div><div style={{ fontWeight: 500 }}>Changed by</div><div className="s">{[d.who, d.whoSub].filter(Boolean).join(", ")}</div></div><div><div style={{ fontWeight: 500 }}>When</div><div className="s">{(() => { const l = local(d.at); return `${weekdayShort(l.date)} ${dmy(l.date)}, ${l.time}`; })()}</div></div></div>
           {d.detail.reason && <div className="note" style={{ padding: "14px 16px" }}><div style={{ fontWeight: 500 }}>Reason given</div><div className="s">{d.detail.reason}</div></div>}
-          {d.history.length > 0 && <div><h3 style={{ margin: "0 0 4px", fontSize: 12, fontWeight: 600 }}>Everything that happened to {THING[d.entity ?? "settings"]}</h3><div className="scroll"><table className="tbl end fits" style={{ "--h": "56px" } as never}>
+          {d.history.length > 0 && <div><h3 style={{ margin: "0 0 4px", fontSize: 12, fontWeight: 600 }}>Everything that happened to {THING[d.entity ?? "settings"]}</h3><div className="scroll"><table className="tbl end fits rows" style={{ "--h": "56px" } as never}>
             <thead><tr><th style={{ width: "30%" }}>When</th><th style={{ width: "28%" }}>Who</th><th style={{ width: "42%" }}>What</th></tr></thead>
-            <tbody>{d.history.map((h, n) => <tr key={n}><th>{stamp(h.at)}</th><td>{h.who}</td><td>{h.text}</td></tr>)}</tbody></table></div></div>}
+            <tbody>{d.history.map((h, n) => <tr key={n}><th>{stamp(h.at)}</th><td>{h.who}</td><td className="t">{h.text}<span className="ph">{h.who}, {stamp(h.at)}</span></td></tr>)}</tbody></table></div></div>}
         </>}
       </div>
     </Pop>
@@ -132,7 +133,7 @@ export function ActivityDetail({ id }: { id: number }) {
 
 export function ScheduleReport({ to, id }: { to?: ReportKey; id?: number }) {
   const { refs, act, clock } = useLive();
-  const old = refs.schedules.find((x) => x.id === id);
+  const [was] = useState(() => refs.schedules.find((x) => x.id === id)), old = refs.schedules.find((x) => x.id === id);
   const [f, set] = useState({
     report: old?.report ?? to ?? ("monthly" as ReportKey), every: old?.every ?? ("monday" as Every), time: old?.time ?? "07:00", PDF: old ? old.formats.includes("PDF") : true, Excel: old ? old.formats.includes("Excel") : true,
     recipients: old?.recipients.join(", ") ?? (refs.people.filter((p) => ["Manager", "Finance"].includes(p.role)).map((p) => p.email).join(", ") || refs.user.email),
@@ -143,7 +144,7 @@ export function ScheduleReport({ to, id }: { to?: ReportKey; id?: number }) {
   return (
     <PopForm title={old ? "Change this schedule" : "Schedule a report"} sub="It is made from the latest records each time" submit="Save schedule"
       extra={old && <button type="button" className="btn danger" onClick={async () => { const out = await act("report.unschedule", { id: old.id }, { done: `${REPORTS[old.report].title} is no longer sent` }); if (out.ok) closePop(); }}>Stop sending it</button>}
-      run={() => act("report.schedule", { id: old?.id, report: f.report, every: f.every, time: f.time, recipients: f.recipients.split(/[,;\s]+/).filter(Boolean), formats: (["PDF", "Excel"] as const).filter((x) => f[x]) }, { done: "Schedule saved" })}>
+      run={() => act("report.schedule", { id: old?.id, report: f.report, every: f.every, time: f.time, recipients: f.recipients.split(/[,;\s]+/).filter(Boolean), formats: (["PDF", "Excel"] as const).filter((x) => f[x]) }, { done: "Schedule saved", ...(was ? { was: { every: was.every, time: was.time, recipients: was.recipients, formats: was.formats } } : {}) })}>
       <Pick label="Report" value={f.report} onChange={on("report")} options={REPORT_KEYS.map((k) => [k, REPORTS[k].title])} />
       <div className="grid2"><Pick label="Send it" value={f.every} onChange={on("every")} options={Object.entries(EVERY)} /><Pick label="At" value={f.time} onChange={on("time")} options={["07:00", "08:00", "12:00", "18:30"]} /></div>
       <Field label="Send to" value={f.recipients} onChange={on("recipients")} />
@@ -154,7 +155,7 @@ export function ScheduleReport({ to, id }: { to?: ReportKey; id?: number }) {
 }
 
 export function Invite() {
-  const { refs, act } = useLive();
+  const { refs, act, toast } = useLive();
   const [f, set] = useState({ name: "", email: "", role: "Materials" as Role, siteId: "" });
   const [link, setLink] = useState("");
   const on = (k: keyof typeof f) => (e: { target: { value: string } }) => set({ ...f, [k]: e.target.value });
@@ -163,7 +164,7 @@ export function Invite() {
     <PopForm title="Invite someone" submit="Send invite" stay run={async () => {
       const out = await act<{ link: string }>("team.invite", { ...f, siteId: f.siteId ? +f.siteId : null }, { quiet: true });
       if (!out.ok) return out;
-      if (out.mail === "sent") closePop(); else setLink(out.result.link);
+      if (out.mail === "waiting") { closePop(); toast(`An invite is on its way to ${f.email}`); } else setLink(out.result.link);
     }}>
       <div className="grid2"><Field label="Name" value={f.name} onChange={on("name")} autoFocus /><Field label="Work email" type="email" value={f.email} onChange={on("email")} /></div>
       <div className="grid2"><Pick label="Role" value={f.role} onChange={on("role")} options={["Materials", ...ROLES.filter((r) => r !== "Materials")]} /><Pick label="Sites" value={f.siteId} onChange={on("siteId")} options={[["", "All sites"], ...refs.sites.map((s) => [s.id, s.name] as [number, string])]} /></div>
@@ -175,7 +176,7 @@ export function InviteLink({ name, link }: { name: string; link: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <Pop title={`${name} is invited`} foot={<><button className="btn" onClick={closePop}>Close</button><button className="btn primary" onClick={async () => { await navigator.clipboard.writeText(link); setCopied(true); }}>{copied ? "Copied" : "Copy link"}</button></>}>
-      <div className="body"><p className="m">The email was not sent, because no mail server is set up yet. Send this link to {name} yourself. It works for seven days.</p><Field label="Invite link" readOnly value={link} onFocus={(e) => e.target.select()} /></div>
+      <div className="body"><p className="m">The email was not sent, because no mailbox is connected yet. Send this link to {name} yourself. It works for seven days.</p><Field label="Invite link" readOnly value={link} onFocus={(e) => e.target.select()} /></div>
     </Pop>
   );
 }
@@ -183,9 +184,8 @@ export function InviteLink({ name, link }: { name: string; link: string }) {
 type Up = { key: string; file: File; type: string; record: string; at: number; state: "waiting" | "busy" | "done" | "failed"; error?: string };
 const TYPES = ["Waybill", "Photo", "Certificate", "Invoice"];
 export function Upload({ to, replaces }: { to?: string; replaces?: number }) {
-  const { upload, toast } = useLive();
+  const { upload, toast, refresh } = useLive();
   const refs = useRefs();
-  const router = useRouter();
   const [ups, setUps] = useState<Up[]>([]);
   const [expires, setExpires] = useState("");
   const [seen, setSeen] = useState("everyone");
@@ -229,7 +229,7 @@ export function Upload({ to, replaces }: { to?: string; replaces?: number }) {
       if (!out.ok) failed++;
       change(u.key, { state: out.ok ? "done" : "failed", at: out.ok ? 1 : 0, error: out.error });
     }
-    setBusy(false); router.refresh();
+    setBusy(false); void refresh();
     if (!failed) { closePop(); toast(`${plural(left.length, "file")} saved`); }
   };
   return (
@@ -237,7 +237,7 @@ export function Upload({ to, replaces }: { to?: string; replaces?: number }) {
       foot={<><span className="error" role="alert">{error}</span><button className="btn" onClick={closePop}>Cancel</button><button className="btn primary" disabled={!left.length || busy} onClick={run}>{busy ? "Saving" : left.length ? `Save ${plural(left.length, "file")}` : "Save files"}</button></>}>
       <div className="body">
         <div className={`drop${over ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}>
-          <I name="upload" size={20} tone="blue" /><div className="b" style={{ fontSize: 13 }}>Drop files here</div><p className="m">PDF, JPG, PNG or Excel, up to 25 MB each</p>
+          <I name="upload" size={20} tone="blue" /><div className="b" style={{ fontSize: 13 }}><span className="wide-only">Drop files here</span><span className="ph">Pick a photo or a file</span></div><p className="m">PDF, JPG, PNG or Excel, up to 25 MB each</p>
           <button className="btn" onClick={() => pick.current?.click()}>Choose files</button><input ref={pick} type="file" multiple={!replaces} hidden accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls,.csv" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
         </div>
         {ups.length > 0 && <div>{ups.map((u) => (

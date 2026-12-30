@@ -2,7 +2,8 @@
 // Changes are never kept here: they wait in IndexedDB and are sent by the page.
 const FILES = "files-1", PAGES = "pages";
 const CORE = ["/overview", "/calendar", "/rentals", "/inventory", "/ago", "/backload", "/contractors", "/files", "/activity", "/sync"];
-const PUBLIC = /^\/($|sign-in|set-up|forgot|join|reset)/;
+// Nothing of these is kept: the public pages, and above all the owner's dashboard.
+const PUBLIC = /^\/($|(sign-in|set-up|forgot|join|reset|product|security|help|contact|privacy|terms|owner)(\/|$))/;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil((async () => {

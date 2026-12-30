@@ -40,9 +40,9 @@ export const I = ({ name, tone, size }: { name: IconName; tone?: string; size?: 
 export function Tabs<K extends string>({ value, onPick, items, children }: { value: K; onPick(k: K): void; items: [K, string, number?][]; children?: ReactNode }) {
   return (
     <section className="tabs">
-      {items.map(([k, label, n]) => <button key={k} className="tab" aria-pressed={k === value} onClick={() => onPick(k)}>{label}{n !== undefined && <span className="s">{n}</span>}</button>)}
+      <div className="tab-list">{items.map(([k, label, n]) => <button key={k} className="tab" aria-pressed={k === value} onClick={() => onPick(k)}>{label}{n !== undefined && <span className="s">{n}</span>}</button>)}</div>
       <span className="grow" />
-      {children}
+      <div className="tab-tools">{children}</div>
     </section>
   );
 }
@@ -102,4 +102,6 @@ export function Suggest({ label, options, ...rest }: { label: string; options: s
   return <label className="field">{label}<input type="text" className="input" list={list} autoComplete="off" {...rest} /><datalist id={list}>{unique.map((o) => <option key={o} value={o} />)}</datalist></label>;
 }
 export const LinkBtn = (p: ComponentProps<typeof Link>) => <Link {...p} className={`btn ${p.className ?? ""}`} />;
-export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><b>{title}</b>{children}</div>;
+export const Empty = ({ title, icon, children }: { title: string; icon?: IconName; children?: ReactNode }) => (
+  <div className="empty"><span className="empty-mark"><Icon name={/ match(es)? /.test(`${title} `) ? "search" : icon ?? "check"} size={20} /></span><b>{title}</b>{children}</div>
+);

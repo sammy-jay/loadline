@@ -68,12 +68,12 @@ export function OffHire({ id }: { id: number }) {
 export function ExtendHire({ id }: { id: number }) {
   const { refs, act } = useLive();
   const r = refs.rentals.find((x) => x.id === id);
-  const [f, set] = useState({ endOn: r ? dMonthYear(addDays(r.endOn > refs.today ? r.endOn : refs.today, 7)) : "", reason: "" });
+  const [f, set] = useState({ endOn: r ? dMonthYear(addDays(r.endOn > refs.today ? r.endOn : refs.today, 7)) : "", reason: "" }), [was] = useState(r?.endOn);
   if (!r) return <Gone what="rental" />;
   const end = parseDate(f.endOn);
   const more = end ? daysOnHire(r.startOn, end) - daysOnHire(r.startOn, r.endOn) : 0;
   return (
-    <PopForm title="Extend hire" sub={`${r.name}, ${r.code}`} submit="Save new date" run={async () => (end ? act("rental.extend", { id, endOn: end, reason: f.reason }, { done: `Off-hire is now ${dMonth(end)}` }) : "The new off-hire is not a real date")}>
+    <PopForm title="Extend hire" sub={`${r.name}, ${r.code}`} submit="Save new date" run={async () => (end ? act("rental.extend", { id, endOn: end, reason: f.reason }, { done: `Off-hire is now ${dMonth(end)}`, was: { endOn: was } }) : "The new off-hire is not a real date")}>
       <div className="grid2"><Field label="Planned off-hire now" value={dMonthYear(r.endOn)} readOnly tabIndex={-1} style={{ background: "#f7fafc" }} /><Field label="New off-hire" value={f.endOn} onChange={(e) => set({ ...f, endOn: e.target.value })} autoFocus /></div>
       <Field label="Reason" value={f.reason} onChange={(e) => set({ ...f, reason: e.target.value })} placeholder="Optional, kept in the activity log" />
       <div className="note">{!end ? "Write the date as 7 January 2027" : more === 0 ? "This is the date it already has" : <>{plural(Math.abs(more), "day")} {more > 0 ? "more" : "fewer"}: <b className="b">{money(Math.abs(more) * r.dayRate, r.currency)}</b> {more > 0 ? "added to" : "off"} the planned cost</>}</div>

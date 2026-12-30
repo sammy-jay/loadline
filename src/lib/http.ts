@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession, type Session } from "./auth";
 import { Refuse } from "@/actions/engine";
+import { once } from "./once";
 
 /** Runs an API handler for a signed-in person. Changes must come from our own pages. */
 export async function withSession(req: Request, run: (s: Session) => Promise<Response>): Promise<Response> {
@@ -12,7 +13,7 @@ export async function withSession(req: Request, run: (s: Session) => Promise<Res
     }
     const s = await getSession();
     if (!s) return NextResponse.json({ error: "Sign in again to carry on" }, { status: 401 });
-    return await run(s);
+    return await (req.method === "GET" ? once(() => run(s)) : run(s));
   } catch (e) {
     if (e instanceof Refuse) return NextResponse.json({ error: e.message, data: e.data }, { status: e.status });
     console.error(e);

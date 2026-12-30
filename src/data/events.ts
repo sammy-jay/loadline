@@ -3,8 +3,7 @@ import { can } from "@/lib/roles";
 import { today } from "@/lib/clock";
 import { local } from "@/lib/dates";
 import { does, firstWord, litres, money, moneyShort, num, plural, tonnes } from "@/lib/format";
-import { getDb, schema as t } from "@/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { getDb } from "@/db";
 import { getAgo, getBackloads, getContractors, getDeliveries, getRentals } from "./tables";
 
 export type Kind = "stock" | "boat" | "hire" | "late" | "pay" | "ago";
@@ -18,7 +17,7 @@ export async function loadEvents(s: Session): Promise<Event[]> {
   const db = await getDb();
   const [deliveries, backloads, rentals, contractors, ago] = await Promise.all([getDeliveries(id), getBackloads(id), getRentals(id), getContractors(id), getAgo(id, s.company.agoMinimum)]);
   const numbers = backloads.map((b) => b.number);
-  const moves = numbers.length ? await db.select().from(t.movements).where(and(eq(t.movements.companyId, id), inArray(t.movements.reference, numbers))).orderBy(t.movements.id) : [];
+  const moves = numbers.length ? await db.movements.find({ companyId: id, reference: { $in: numbers } }, { sort: { id: 1 } }) : [];
   const out: Omit<Event, "order">[] = [];
 
   if (see("Inventory")) for (const d of deliveries) {

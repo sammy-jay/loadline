@@ -7,7 +7,7 @@ import { useRefs } from "@/components/live";
 import { Panel } from "@/components/panel";
 import { Top } from "@/components/top";
 import { Head, KV, Pill, PopLink, Seg, useChoice } from "@/components/ui";
-import { addDays, addMonths, dayNumber, daysBetween, dMonth, monthName, monthShort, monthStart, wdm, weekday, weekdayShort, weekStart } from "@/lib/dates";
+import { addDays, addMonths, dayNumber, daysBetween, dm, dMonth, monthName, monthShort, monthStart, wdm, weekday, weekdayShort, weekStart } from "@/lib/dates";
 import { kilo, litres } from "@/lib/format";
 
 type Ago = { site: string; litres: number; capacity: number; days: { on: string; opening: number; received: number; used: number; closing: number }[]; forecast: { on: string; litres: number }[] };
@@ -32,16 +32,18 @@ export function Calendar({ events, ago, units, routes, rentals }: { events: Even
     <Top title="Calendar" />
     <section className="cal-bar">
       <button className="btn square" aria-label="Earlier" onClick={() => go(-1)}><Icon name="left" size={14} /></button><button className="btn square" aria-label="Later" onClick={() => go(1)}><Icon name="right" size={14} /></button>
-      <h2 aria-live="polite">{view === "week" ? `${dMonth(from)} to ${dMonth(to)}` : `${monthName(day)} ${day.slice(0, 4)}`}</h2><button className="btn" onClick={() => setDay(today)}>Today</button><span className="grow" />
+      <h2 aria-live="polite">{view === "week" ? <><span className="wide-only">{dMonth(from)} to {dMonth(to)}</span><span className="pi">{dm(from)} to {dm(to)}</span></> : `${monthName(day)} ${day.slice(0, 4)}`}</h2><button className="btn" onClick={() => setDay(today)}>Today</button><span className="grow" />
       <span className="kinds">{KINDS.map(([k, label]) => <button key={k} aria-pressed={!hidden.includes(k)} style={colour(k)} onClick={() => setHidden(hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k])}><i />{label}</button>)}</span>
       <Seg label="Show" value={view} onPick={setView} items={[["month", "Month"], ["week", "Week"]]} />
     </section>
     {view === "week" ? <Week from={from} today={today} events={shown} ago={ago} minimum={company.agoMinimum} routes={routes} rentals={rentals} hidden={hidden} />
-      : <div className="split"><div className="main scroll"><Month day={open ? day : ""} month={day} today={today} events={shown} ago={ago} pick={pick} /></div>{open && <Panel name={wdm(day)} onClose={() => setOpen(false)}><Day day={day} today={today} events={shown.filter((e) => e.on === day)} ago={ago} units={units} /></Panel>}</div>}
+      : <div className="split"><div className="main scroll"><Month day={open ? day : ""} at={day} month={day} today={today} events={shown} ago={ago} pick={pick} /></div>{open && <Panel className="wide-only" name={wdm(day)} onClose={() => setOpen(false)}><Day day={day} today={today} events={shown.filter((e) => e.on === day)} ago={ago} units={units} /></Panel>}</div>}
+    {view === "month" && <div className="ph day-below" aria-live="polite"><Day day={day} today={today} events={shown.filter((e) => e.on === day)} ago={ago} units={units} /></div>}
+    {view === "week" && <WeekList from={from} today={today} events={shown} ago={ago} />}
   </>;
 }
 
-function Month({ day, month, today, events, ago, pick }: { day: string; month: string; today: string; events: Event[]; ago: Ago | null; pick(d: string): void }) {
+function Month({ day, at, month, today, events, ago, pick }: { day: string; /** The day listed under the month on a phone. */ at: string; month: string; today: string; events: Event[]; ago: Ago | null; pick(d: string): void }) {
   const first = monthStart(month), last = addDays(addMonths(first, 1), -1);
   const weeks: string[][] = [];
   for (let w = weekStart(first); w <= last; w = addDays(w, 7)) weeks.push(Array.from({ length: 7 }, (_, n) => addDays(w, n)));
@@ -53,9 +55,9 @@ function Month({ day, month, today, events, ago, pick }: { day: string; month: s
       <div className="names">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <span key={d}>{d}</span>)}<span>{ago ? "AGO used" : ""}</span></div>
       {weeks.map((w, n) => <div key={w[0]} className="week">
         {w.map((d) => { const own = events.filter((e) => e.on === d && !e.quiet), out = d < first || d > last, u = out ? 0 : used(d); return (
-          <div key={d} className={`cell${out ? " out" : ""}${d === day ? " on" : ""}${d === today ? " now" : ""}`} onClick={(e) => !(e.target as HTMLElement).closest("a") && pick(d)}>
+          <div key={d} className={`cell${out ? " out" : ""}${d === day ? " on" : ""}${d === at ? " at" : ""}${d === today ? " now" : ""}`} onClick={(e) => !(e.target as HTMLElement).closest("a") && pick(d)}>
             <div className="d"><button aria-label={wdm(d)} aria-pressed={d === day}>{dayNumber(d)}</button>{out && (d === w[0] || dayNumber(d) === 1) && <span className="s" style={{ marginLeft: 3, color: "#718797" }}>{monthShort(d)}</span>}<span className="grow" />{u > 0 && <span className="s">{kilo(u)} L</span>}</div>
-            {own.slice(0, own.length > 4 ? 3 : 4).map((e) => <span key={e.key} className={`chip ${e.kind === "stock" ? "" : e.kind}`} title={`${e.title}. ${e.sub}`}>{e.short}</span>)}
+            {own.slice(0, own.length > 4 ? 3 : 4).map((e) => <span key={e.key} style={colour(e.kind)} className={`chip ${e.kind === "stock" ? "" : e.kind}`} title={`${e.title}. ${e.sub}`}>{e.short}</span>)}
             {own.length > 4 && <span className="more">{own.length - 3} more</span>}
           </div>); })}
         <div className="wk">{ago && <><div className="b">{kilo(totals[n])} L</div><div className="bar thin" style={{ marginTop: 6 }}><div style={{ width: `${most > 0 ? Math.round((totals[n] / most) * 100) : 0}%` }} /></div></>}</div>
@@ -107,7 +109,7 @@ function Week({ from, today, events, ago, minimum, routes, rentals, hidden }: { 
   ];
   const left = (d: string) => (!ago ? null : d === today ? ago.litres : d < today ? ago.days.find((x) => x.on === d)?.closing ?? null : ago.forecast.find((x) => x.on === d)?.litres ?? null);
   return (
-    <div className="scroll" style={{ flex: 1, display: "flex", flexDirection: "column" }}><div className="lanes">
+    <div className="scroll wide-only" style={{ flex: 1, display: "flex", flexDirection: "column" }}><div className="lanes">
       <div className="heads"><span />{days.map((d) => <div key={d} className={d === today ? "now" : undefined}><b>{dayNumber(d)}</b><span className="s">{weekdayShort(d)}{d === today ? ", today" : ""}</span></div>)}</div>
       {lanes.map(([name, icon, blocks]) => { const rows = stack(blocks), high = Math.max(1, ...rows); return (
         <div key={name} className="lane" style={{ flex: high < 5 ? [1, 1, 1.7, 2.3, 2.8][high] : high * 0.7, minHeight: 14 + high * 46 }}><span className="name"><span className="i"><Icon name={icon} /></span>{name}</span>
@@ -116,6 +118,20 @@ function Week({ from, today, events, ago, minimum, routes, rentals, hidden }: { 
         {days.map((d) => { const n = left(d); return <div key={d}>{n !== null && <><b className={n < minimum ? "red" : undefined}>{kilo(n)} L</b><i className={`${n < minimum ? "red" : ""}${d > today ? " plan" : ""}`} style={{ height: Math.round((n / ago.capacity) * 80) }} /></>}</div>; })}</div>}
     </div></div>
   );
+}
+/** The week on a phone: one day after another. */
+function WeekList({ from, today, events, ago }: { from: string; today: string; events: Event[]; ago: Ago | null }) {
+  return <ol className="agenda week-list ph">{Array.from({ length: 7 }, (_, n) => addDays(from, n)).map((d) => {
+    const own = events.filter((e) => e.on === d && !e.quiet), used = ago?.days.find((x) => x.on === d)?.used ?? 0;
+    return <li key={d} className={d === today ? "now" : undefined}><b>{weekdayShort(d)} {dayNumber(d)}</b><div>
+      {own.map((e) => <EventLine key={e.key} e={e} />)}
+      {!own.length && <p className="m">Nothing planned</p>}
+      {used > 0 && <p className="s">{litres(used)} of AGO used</p>}
+    </div></li>; })}</ol>;
+}
+function EventLine({ e }: { e: Event }) {
+  const inside = <><i style={{ background: "var(--c)" }} /><span className="grow min0">{e.title}<span className="s">{e.sub}</span></span>{e.pill && <Pill tone={e.pill === "In" ? "green" : "yellow"}>{e.pill}</Pill>}</>;
+  return e.href ? <Link href={e.href} style={colour(e.kind)}>{inside}</Link> : <div className="agenda-line" style={colour(e.kind)}>{inside}</div>;
 }
 /** Puts each block on the first row where it does not touch another. */
 function stack(blocks: Block[]) {

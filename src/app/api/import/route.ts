@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
 import { withSession } from "@/lib/http";
-import { getDb, schema as t } from "@/db";
+import { getDb } from "@/db";
 import type { ImportKind } from "@/db/schema";
 import { Refuse } from "@/actions/engine";
 import { canImport } from "@/actions/import";
@@ -26,12 +25,14 @@ export const POST = (req: Request) => withSession(req, async (s) => {
   try { read = await readSheet(name, data, String(form.get("sheet") ?? "") || undefined); } catch (e) { if (e instanceof Unreadable) throw new Refuse(e.message); throw e; }
 
   const db = await getDb();
-  const known = await db.select().from(t.importMatches).where(and(eq(t.importMatches.companyId, s.company.id), eq(t.importMatches.kind, kind)));
+  const known = await db.importMatches.find({ companyId: s.company.id, kind });
   const keys = new Set(["", ...FIELDS[kind].map((f) => f.key)]);
   const mapping = matchColumns(kind, read.columns, Object.fromEntries(known.filter((k) => keys.has(k.field)).map((k) => [k.column, k.field])));
   // Picking another sheet of the same file replaces the first try.
   const before = Number(form.get("instead")) || 0;
-  if (before) await db.delete(t.imports).where(and(eq(t.imports.id, before), eq(t.imports.companyId, s.company.id), eq(t.imports.status, "open")));
-  const [row] = await db.insert(t.imports).values({ companyId: s.company.id, kind, filename: name, sheet: read.sheet, columns: read.columns, rows: read.rows, mapping, matched: mapping.filter(Boolean).length, createdBy: s.user.name, createdAt: now() }).returning({ id: t.imports.id });
+  if (before) await db.imports.remove({ id: before, companyId: s.company.id, status: "open" });
+  // One record can hold 16 MB, so a sheet with very long texts has to be split.
+  if (Buffer.byteLength(JSON.stringify(read.rows)) > 12 * 1024 * 1024) throw new Refuse("This sheet holds too much text for one import. Split it into two files.", 413);
+  const row = await db.imports.add({ companyId: s.company.id, kind, filename: name, sheet: read.sheet, columns: read.columns, rows: read.rows, mapping, matched: mapping.filter(Boolean).length, createdBy: s.user.name, createdAt: now() });
   return NextResponse.json({ id: row.id, sheets: read.sheets });
 });

@@ -22,7 +22,7 @@ export function Ago({ sites, dips, tanks, services }: { sites: Site[]; dips: Ago
   const [asked, setMonth] = useChoice<string>("month", today.slice(0, 7));
   const [busy, setBusy] = useState(false);
   const a = sites.find((x) => String(x.site.id) === where) ?? sites[0];
-  if (!a?.tanks.length) return <><Top title="AGO tracker" /><Empty title="No AGO tanks yet">Add the tanks at your field site. Then record what each service used at the end of every day.{can.ago && <div>{a ? <PopLink m="add-tank" className="btn primary">Add a tank</PopLink> : <PopLink m="add-site" className="btn primary">Add a field site</PopLink>}</div>}</Empty></>;
+  if (!a?.tanks.length) return <><Top title="AGO tracker" /><Empty icon="fuel" title="No AGO tanks yet">Add the tanks at your field site. Then record what each service used at the end of every day.{can.ago && <div>{a ? <PopLink m="add-tank" className="btn primary">Add a tank</PopLink> : <PopLink m="add-site" className="btn primary">Add a field site</PopLink>}</div>}</Empty></>;
 
   const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked <= today.slice(0, 7) ? asked : today.slice(0, 7), from = `${month}-01`;
   const { uses, used, pending } = withWaitingUse(a.site.id, services, a.uses, a.days, waiting);

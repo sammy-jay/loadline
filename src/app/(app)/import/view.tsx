@@ -41,7 +41,7 @@ export function ChooseFile({ open, first, waiting }: { open: ImportKind[]; first
     </section>
     <section className="sec-table">
       <div className={`drop${over ? " over" : ""}`} style={{ minHeight: 240 }} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files[0]; if (f && !busy) void send(f); }}>
-        <I name="upload" tone="blue" size={20} /><div className="b" style={{ fontSize: 13 }}>{busy ? "Reading your file" : "Drop your Excel or CSV file here"}</div><p className="m">One sheet at a time, up to 5,000 rows</p>
+        <I name="upload" tone="blue" size={20} /><div className="b" style={{ fontSize: 13 }}>{busy ? "Reading your file" : <><span className="wide-only">Drop your Excel or CSV file here</span><span className="ph">Pick your Excel or CSV file</span></>}</div><p className="m">One sheet at a time, up to 5,000 rows</p>
         <button className="btn" disabled={busy || !online} onClick={() => pick.current?.click()}>Choose files</button>
         <input ref={pick} type="file" accept=".xlsx,.xls,.csv" hidden aria-label="Excel or CSV file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void send(f); }} />
         {error && <p className="error" role="alert">{error}</p>}
@@ -49,7 +49,7 @@ export function ChooseFile({ open, first, waiting }: { open: ImportKind[]; first
       {list.map((w, n) => { const sheets = last?.id === w.id ? last.sheets : []; return (
         <div key={w.id} className="picked" style={n ? { marginTop: 8 } : undefined}><I name="sheet" tone="green" size={16} /><div style={{ flex: "1 1 240px" }}><div className="b5">{w.filename}</div><div className="s">{w.sheet === "CSV" ? "" : `Sheet: ${w.sheet}, `}{plural(w.rows, "row")}, {plural(w.columns, "column")}</div></div>
           {sheets.length > 1 && <select className="input low" style={{ width: 160 }} aria-label="Sheet to read" value={w.sheet} disabled={busy} onChange={(e) => void send(last!.file, { sheet: e.target.value, instead: w.id })}>{sheets.map((x) => <option key={x}>{x}</option>)}</select>}
-          {(n > 0 || last?.id === w.id) && <button className="btn square" aria-label={`Remove ${w.filename}`} onClick={() => void act("import.drop", { id: w.id }, { done: `${w.filename} removed` })}><Icon name="close" size={13} /></button>}
+          {(n > 0 || last?.id === w.id) && <button className="btn square" aria-label={`Remove ${w.filename}`} onClick={() => void act("import.drop", { id: w.id }, { done: `${w.filename} removed` }).then(() => router.refresh())}><Icon name="close" size={13} /></button>}
           <Pill tone="green">Ready</Pill><LinkBtn href={`/import/${w.id}/match`} className="primary">Match columns</LinkBtn></div>); })}
     </section>
     <section className="sec-row"><p className="m">No file yet? Start from a template with the right columns.</p>{open.map((k) => <a key={k} className="btn" href={`/api/templates/${k}`}>{KINDS[k].title} template</a>)}</section>

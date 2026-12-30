@@ -16,7 +16,7 @@ export function OverTime({ days, services, cells, used }: { days: string[]; serv
   const { today } = useRefs();
   const [picked, pick] = useChoice<string>("service", "");
   const total = days.reduce((n, d) => n + (used.get(d) ?? 0), 0);
-  if (!total) return <Empty title="Nothing recorded this month">Once each day&apos;s use is on the sheet, this shows how it rises and falls.</Empty>;
+  if (!total) return <Empty icon="chart" title="Nothing recorded this month">Once each day&apos;s use is on the sheet, this shows how it rises and falls.</Empty>;
   const all = { id: "", name: "All services", of: (d: string) => used.get(d) ?? 0 };
   const list = [all, ...services.map((s) => ({ id: String(s.id), name: s.name, of: (d: string) => cells.get(`${d}:${s.id}`)?.litres ?? 0 }))];
   const now = list.find((s) => s.id === picked) ?? all;

@@ -1,5 +1,5 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { action, find, id, nextCode, Refuse, t, z, type Actions, type Ctx } from "./engine";
+import { action, find, id, nextCode, Refuse, z, type Actions, type Ctx } from "./engine";
+import type { DB, New } from "@/db";
 import { importWorld } from "@/data/imports";
 import { checkRows, columnKey, FIELDS, KINDS, NEW_PLACE } from "@/lib/import";
 import { can } from "@/lib/roles";
@@ -27,10 +27,9 @@ export const importActions: Actions = {
       if (twice) throw new Refuse(`Two columns go into ${FIELDS[im.kind].find((f) => f.key === twice)!.label}. Pick one.`);
       const lost = FIELDS[im.kind].find((f) => f.required && !i.mapping.includes(f.key));
       if (lost) throw new Refuse(`Pick the column that holds the ${lost.label.toLowerCase()}`);
-      await c.tx.update(t.imports).set({ mapping: i.mapping, dateOrder: i.dateOrder, onExisting: i.onExisting }).where(eq(t.imports.id, im.id));
+      await c.tx.imports.set({ id: im.id }, { mapping: i.mapping, dateOrder: i.dateOrder, onExisting: i.onExisting });
       if (i.remember) for (const [n, col] of im.columns.entries()) {
-        const row = { companyId: c.companyId, kind: im.kind, column: columnKey(col), field: i.mapping[n] };
-        await c.tx.insert(t.importMatches).values(row).onConflictDoUpdate({ target: [t.importMatches.companyId, t.importMatches.kind, t.importMatches.column], set: { field: row.field } });
+        await c.tx.importMatches.put({ companyId: c.companyId, kind: im.kind, column: columnKey(col) }, { field: i.mapping[n] });
       }
     },
   }),
@@ -42,7 +41,7 @@ export const importActions: Actions = {
       if (im.status !== "open" && !im.result?.left) throw new Refuse("This import is already finished");
       const fixes = structuredClone(im.fixes);
       for (const f of i.fixes) (fixes[f.row] ??= {})[f.field] = f.value;
-      await c.tx.update(t.imports).set({ fixes }).where(eq(t.imports.id, im.id));
+      await c.tx.imports.set({ id: im.id }, { fixes });
     },
   }),
   "import.drop": action({
@@ -50,7 +49,7 @@ export const importActions: Actions = {
     async run(c, i) {
       const im = await open(c, i.id);
       if (im.status !== "open") throw new Refuse("This import is already finished");
-      await c.tx.delete(t.imports).where(eq(t.imports.id, im.id));
+      await c.tx.imports.remove({ id: im.id });
     },
   }),
   "import.apply": action({
@@ -69,7 +68,7 @@ export const importActions: Actions = {
       const siteIds = new Map(world.sites.map((s) => [s.name, s.id]));
       for (const name of new Set(go.map((r) => String(r.values.location ?? "")).filter((v) => v.startsWith(NEW_PLACE)))) {
         if (!can(c.s.user.role, "People and roles", "Full")) throw new Refuse("Only a super admin can add a new location", 403);
-        const [s] = await c.tx.insert(t.sites).values({ companyId: c.companyId, name: name.slice(1), kind: "yard", port: name.slice(1) }).returning();
+        const s = await c.tx.sites.add({ companyId: c.companyId, name: name.slice(1), kind: "yard", port: name.slice(1) });
         siteIds.set(name, s.id);
       }
       const added: number[] = [], before: ImportResult["before"] = [];
@@ -83,15 +82,15 @@ export const importActions: Actions = {
 
       if (im.kind === "inventory") {
         const code = await nextCode(c, "stock", "MAT", 101, 4);
-        const fresh: (typeof t.stock.$inferInsert)[] = [];
+        const fresh: (New<"stock">)[] = [];
         for (const r of go) {
           const v = r.values, siteId = siteIds.get(String(v.location))!, place = String(v.location).replace(/^\+/, "");
           const low = Number(v.onHand) < Number(v.minimum ?? 0);
           if (r.existingId) {
             const old = await find(c, "stock", r.existingId, "The material");
             before.push({ id: old.id, values: { onHand: old.onHand, minimum: old.minimum, arrivedOn: old.arrivedOn, siteId: old.siteId } });
-            await c.tx.update(t.stock).set({ onHand: Number(v.onHand), minimum: v.minimum === null ? old.minimum : Number(v.minimum), arrivedOn: str(v.arrivedOn) ?? old.arrivedOn, siteId, changedAt: c.at, changedBy: c.s.user.name, changeNote: `Imported from ${im.filename}` }).where(eq(t.stock.id, old.id));
-            if (old.onHand !== Number(v.onHand)) await c.tx.insert(t.movements).values({ companyId: c.companyId, stockId: old.id, title: old.shortName, movement: "Changed by an import", note: `Set to ${num(Number(v.onHand))} by an import`, quantity: Number(v.onHand) - old.onHand, by: c.s.user.name, at: c.at });
+            await c.tx.stock.set({ id: old.id }, { onHand: Number(v.onHand), minimum: v.minimum === null ? old.minimum : Number(v.minimum), arrivedOn: str(v.arrivedOn) ?? old.arrivedOn, siteId, changedAt: c.at, changedBy: c.s.user.name, changeNote: `Imported from ${im.filename}` });
+            if (old.onHand !== Number(v.onHand)) await c.tx.movements.add({ companyId: c.companyId, stockId: old.id, title: old.shortName, movement: "Changed by an import", note: `Set to ${num(Number(v.onHand))} by an import`, quantity: Number(v.onHand) - old.onHand, by: c.s.user.name, at: c.at });
             count(place, "updated", low);
           } else {
             const name = String(v.name);
@@ -99,7 +98,7 @@ export const importActions: Actions = {
             count(place, "added", low);
           }
         }
-        for (let n = 0; n < fresh.length; n += 500) added.push(...(await c.tx.insert(t.stock).values(fresh.slice(n, n + 500)).returning({ id: t.stock.id })).map((x) => x.id));
+        added.push(...(await c.tx.stock.addAll(fresh)).map((x) => x.id));
       } else if (im.kind === "rentals") {
         const code = await nextCode(c, "rentals", "RN", 1001, 4);
         const home = c.s.sites.find((s) => s.kind === "field")?.id ?? c.s.sites[0]?.id;
@@ -110,10 +109,10 @@ export const importActions: Actions = {
           if (r.existingId) {
             const { name, contractorId, waybill, startOn, endOn, currency, dayRate } = await find(c, "rentals", r.existingId, "The rental");
             before.push({ id: r.existingId, values: { name, contractorId, waybill, startOn, endOn, currency, dayRate } });
-            await c.tx.update(t.rentals).set({ ...data, waybill: data.waybill ?? waybill }).where(eq(t.rentals.id, r.existingId));
+            await c.tx.rentals.set({ id: r.existingId }, { ...data, waybill: data.waybill ?? waybill });
             count(con.name, "updated", false);
           } else {
-            const [row] = await c.tx.insert(t.rentals).values({ ...data, companyId: c.companyId, code: code(++n), importId: im.id }).returning();
+            const row = await c.tx.rentals.add({ ...data, companyId: c.companyId, code: code(++n), importId: im.id });
             await c.hist("rental", row.id, `Imported from ${im.filename}`);
             added.push(row.id);
             count(con.name, "added", false);
@@ -127,11 +126,11 @@ export const importActions: Actions = {
             const { name, service, contractValue, contactName, contactEmail } = await find(c, "contractors", r.existingId, "The contractor");
             before.push({ id: r.existingId, values: { name, service, contractValue, contactName, contactEmail } });
             // Balances of contractors already in Loadline come from their invoices, so they stay as they are.
-            await c.tx.update(t.contractors).set({ name: data.name, service: data.service, contractValue: data.contractValue || contractValue, contactName: data.contactName ?? contactName, contactEmail: data.contactEmail ?? contactEmail }).where(eq(t.contractors.id, r.existingId));
+            await c.tx.contractors.set({ id: r.existingId }, { name: data.name, service: data.service, contractValue: data.contractValue || contractValue, contactName: data.contactName ?? contactName, contactEmail: data.contactEmail ?? contactEmail });
             count("Contractors", "updated", false);
           } else {
-            const [row] = await c.tx.insert(t.contractors).values({ ...data, companyId: c.companyId, contactRole: data.contactName ? "Contact" : null, openingCertified: paid, openingPaid: paid, importId: im.id }).returning();
-            if (certified > paid) await c.tx.insert(t.invoices).values({ companyId: c.companyId, contractorId: row.id, number: null, period: "Opening balance", amount: certified - paid, dueOn: str(v.dueOn) ?? c.on });
+            const row = await c.tx.contractors.add({ ...data, companyId: c.companyId, contactRole: data.contactName ? "Contact" : null, openingCertified: paid, openingPaid: paid, importId: im.id });
+            if (certified > paid) await c.tx.invoices.add({ companyId: c.companyId, contractorId: row.id, number: null, period: "Opening balance", amount: certified - paid, dueOn: str(v.dueOn) ?? c.on });
             added.push(row.id);
             count("Contractors", "added", false);
           }
@@ -147,7 +146,7 @@ export const importActions: Actions = {
         addedIds: [...(old?.addedIds ?? []), ...added], before: [...(old?.before ?? []), ...before],
       };
       const all = [...done, ...go.map((r) => r.row)].join(",");
-      await c.tx.update(t.imports).set({ status: "done", finishedAt: c.at, result, fixes: { ...im.fixes, _done: { rows: all } } }).where(eq(t.imports.id, im.id));
+      await c.tx.imports.set({ id: im.id }, { status: "done", finishedAt: c.at, result, fixes: { ...im.fixes, _done: { rows: all } } });
       await c.log({
         title: `${num(go.length)} ${go.length === 1 ? KINDS[im.kind].one : KINDS[im.kind].many} imported`, sub: im.filename, short: `${num(go.length)} ${KINDS[im.kind].many} imported`, before: null, after: `${num(added.length)} added, ${num(before.length)} updated`,
         kind: "added", area: im.kind === "inventory" ? "Inventory" : im.kind === "rentals" ? "Rentals" : "Contractors", entity: "import", entityId: im.id, detail: { undo: { action: "import.undo", payload: { id: im.id }, label: "Undo this import" } },
@@ -161,25 +160,19 @@ export const importActions: Actions = {
       const im = await open(c, i.id);
       if (im.status !== "done" || !im.result) throw new Refuse("This import was already undone");
       const { addedIds, before } = im.result;
-      const table = im.kind === "inventory" ? t.stock : im.kind === "rentals" ? t.rentals : t.contractors;
-      const where = and(eq(table.companyId, c.companyId), inArray(table.id, addedIds.length ? addedIds : [0]));
-      if (im.kind === "contractors" && addedIds.length) {
-        const used = await c.tx.select({ id: t.rentals.id }).from(t.rentals).where(inArray(t.rentals.contractorId, addedIds));
-        if (used.length) throw new Refuse("Some of these contractors already have rentals, so the import cannot be undone");
-      }
+      const table = (im.kind === "inventory" ? c.tx.stock : im.kind === "rentals" ? c.tx.rentals : c.tx.contractors) as DB["stock"];
+      const { companyId } = c, mine = { companyId, id: { $in: addedIds } };
+      if (im.kind === "contractors" && (await c.tx.rentals.one({ companyId, contractorId: { $in: addedIds } }))) throw new Refuse("Some of these contractors already have rentals, so the import cannot be undone");
       // Undoing must never wipe out work done since, so anything used after the import stops it.
       if (im.kind === "inventory") {
-        const moved = addedIds.length ? await c.tx.select({ id: t.movements.id }).from(t.movements).where(inArray(t.movements.stockId, addedIds)).limit(1) : [];
-        const old = before.length ? await c.tx.select({ note: t.stock.changeNote }).from(t.stock).where(inArray(t.stock.id, before.map((b) => b.id))) : [];
-        if (moved.length || old.some((x) => x.note !== `Imported from ${im.filename}`)) throw new Refuse("Some of this stock has been used or counted since, so the import cannot be undone");
+        const moved = await c.tx.movements.one({ companyId, stockId: { $in: addedIds } }), old = await c.tx.stock.find({ companyId, id: { $in: before.map((b) => b.id) } });
+        if (moved || old.some((x) => x.changeNote !== `Imported from ${im.filename}`)) throw new Refuse("Some of this stock has been used or counted since, so the import cannot be undone");
       }
-      if (im.kind === "rentals" && addedIds.length) {
-        const used = await c.tx.select({ returnedOn: t.rentals.returnedOn, asked: t.rentals.offHireAskedAt }).from(t.rentals).where(where);
-        if (used.some((x) => x.returnedOn || x.asked)) throw new Refuse("Some of these rentals have been returned or asked off hire since, so the import cannot be undone");
-      }
-      if (addedIds.length) await c.tx.delete(table).where(where);
-      for (const b of before) await c.tx.update(table).set(b.values as never).where(and(eq(table.companyId, c.companyId), eq(table.id, b.id)));
-      await c.tx.update(t.imports).set({ status: "undone" }).where(eq(t.imports.id, im.id));
+      if (im.kind === "rentals" && (await c.tx.rentals.find(mine)).some((x) => x.returnedOn || x.offHireAskedAt)) throw new Refuse("Some of these rentals have been returned or asked off hire since, so the import cannot be undone");
+      if (im.kind === "contractors") await c.tx.invoices.remove({ companyId, contractorId: { $in: addedIds } });
+      await table.remove(mine);
+      for (const b of before) await table.set({ companyId, id: b.id }, b.values);
+      await c.tx.imports.set({ id: im.id }, { status: "undone" });
       await c.log({ title: "Import undone", sub: im.filename, short: "Import undone", before: `${num(im.result.added)} added, ${num(im.result.updated)} updated`, after: "As it was before", kind: "removed", area: im.kind === "inventory" ? "Inventory" : im.kind === "rentals" ? "Rentals" : "Contractors", entity: "import", entityId: im.id });
       return { home: KINDS[im.kind].home };
     },

@@ -1,421 +1,178 @@
-import { pgTable, serial, integer, text, boolean, bigint, doublePrecision, date, timestamp, jsonb, index, uniqueIndex } from "drizzle-orm/pg-core";
+import type { AlertKind } from "@/lib/alert-kinds";
 
-const company = () => integer("company_id").notNull().references(() => companies.id, { onDelete: "cascade" });
-/** Money is kept in whole cents or kobo. */
-const money = (name: string) => bigint(name, { mode: "number" });
-const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
-const day = (name: string) => date(name, { mode: "string" });
+type Index = { on: Record<string, 1 | -1>; unique?: true; /** Seconds after which MongoDB removes the record by itself. */ expires?: number };
+export type Table<Row, Blank extends keyof Row = never> = { blank: Partial<Row>; indexes: Index[]; row?: Row; optional?: Blank };
+/** One kind of record: what a field holds when nobody filled it in, and what is looked up often. */
+const table = <Row extends { id: number | string }>() => <B extends Exclude<keyof Row, "id"> = never>(blank: Pick<Row, B>, indexes: Index[] = []): Table<Row, B> => ({ blank: blank as Partial<Row>, indexes });
+const company = (more: Record<string, 1 | -1> = {}): Index => ({ on: { companyId: 1, ...more } });
 
-export const companies = pgTable("companies", {
-  id: serial("id").primaryKey(),
-  name: text("name").notNull(),
-  field: text("field").notNull(),
-  currencies: jsonb("currencies").$type<Currency[]>().notNull().default(["USD", "NGN"]),
-  fxRate: doublePrecision("fx_rate").notNull().default(1500),
-  fxChangedAt: at("fx_changed_at"),
-  fxChangedBy: text("fx_changed_by"),
-  agoMinimum: doublePrecision("ago_minimum").notNull().default(40000),
-  warnDays: integer("warn_days").notNull().default(3),
-  createdAt: at("created_at").notNull().defaultNow(),
-});
-
-export const sites = pgTable("sites", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  name: text("name").notNull(),
+/** Money is kept in whole cents or kobo. Days are text, such as "2026-12-28". Moments are dates. */
+export type Company = { id: number; name: string; field: string; currencies: Currency[]; fxRate: number; fxChangedAt: Date | null; fxChangedBy: string | null; agoMinimum: number; warnDays: number; createdAt: Date; /** Set while the owner of Loadline has paused the company. Nobody in it can sign in then. */ pausedAt: Date | null; pausedWhy: string | null };
+export type Site = {
+  id: number; companyId: number; name: string;
   /** yard: on shore. field: where the work happens. */
-  kind: text("kind").$type<"yard" | "field">().notNull(),
+  kind: "yard" | "field";
   /** What the vessel calls it, such as "Onne base". */
-  port: text("port").notNull(),
-}, (t) => [index("sites_company").on(t.companyId)]);
-
-export const users = pgTable("users", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  name: text("name").notNull(),
-  email: text("email").notNull(),
-  role: text("role").$type<Role>().notNull(),
-  siteId: integer("site_id").references(() => sites.id, { onDelete: "set null" }),
-  status: text("status").$type<"active" | "invited" | "removed">().notNull().default("active"),
-  passwordHash: text("password_hash"),
-  lastActiveAt: at("last_active_at"),
-  removedAt: at("removed_at"),
-  readAlerts: jsonb("read_alerts").$type<string[]>().notNull().default([]),
-}, (t) => [uniqueIndex("users_email").on(t.email), index("users_company").on(t.companyId)]);
-
-export const sessions = pgTable("sessions", {
-  id: text("id").primaryKey(),
-  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  expiresAt: at("expires_at").notNull(),
-});
-
-export const tokens = pgTable("tokens", {
-  id: text("id").primaryKey(),
-  kind: text("kind").$type<"invite" | "reset">().notNull(),
-  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  expiresAt: at("expires_at").notNull(),
-  usedAt: at("used_at"),
-});
-
-export const signInAttempts = pgTable("sign_in_attempts", {
-  id: serial("id").primaryKey(),
-  email: text("email").notNull(),
-  at: at("at").notNull().defaultNow(),
-}, (t) => [index("attempts_email").on(t.email, t.at)]);
-
-export const contractors = pgTable("contractors", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  name: text("name").notNull(),
-  shortName: text("short_name").notNull(),
-  service: text("service").notNull(),
-  contractNo: text("contract_no").notNull(),
-  contractValue: money("contract_value").notNull().default(0),
-  currency: text("currency").$type<Currency>().notNull(),
+  port: string;
+};
+export type User = {
+  id: number; companyId: number; name: string; email: string; role: Role; siteId: number | null; status: "active" | "invited" | "removed"; passwordHash: string | null; lastActiveAt: Date | null; removedAt: Date | null; readAlerts: string[];
+  /** Empty until someone picks their own. Then the usual ones for the role are used. */
+  emails: EmailChoice | null;
+  /** The last day the morning summary went out. */
+  summaryOn: string | null;
+};
+export type EmailChoice = { on: AlertKind[]; summary: "off" | "day" | "week"; at: string };
+export type SessionRow = { id: string; userId: number; expiresAt: Date };
+export type Token = { id: string; kind: "invite" | "reset"; userId: number; expiresAt: Date; usedAt: Date | null };
+export type SignInAttempt = { id: number; email: string; at: Date };
+export type Contractor = {
+  id: number; companyId: number; name: string; shortName: string; service: string; contractNo: string; contractValue: number; currency: Currency;
   /** Certified and paid before Loadline was in use. */
-  openingCertified: money("opening_certified").notNull().default(0),
-  openingPaid: money("opening_paid").notNull().default(0),
-  contactName: text("contact_name"),
-  contactRole: text("contact_role"),
-  contactEmail: text("contact_email"),
-  importId: integer("import_id"),
-}, (t) => [index("contractors_company").on(t.companyId)]);
-
-export const invoices = pgTable("invoices", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  contractorId: integer("contractor_id").notNull().references(() => contractors.id, { onDelete: "cascade" }),
-  number: text("number"),
-  period: text("period").notNull(),
-  amount: money("amount").notNull(),
-  dueOn: day("due_on").notNull(),
-  remindedOn: day("reminded_on"),
-  remindedTo: text("reminded_to"),
-}, (t) => [index("invoices_contractor").on(t.contractorId)]);
-
-export const payments = pgTable("payments", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  invoiceId: integer("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
-  amount: money("amount").notNull(),
-  paidOn: day("paid_on").notNull(),
-  reference: text("reference"),
-  byUserId: integer("by_user_id").references(() => users.id),
-}, (t) => [index("payments_invoice").on(t.invoiceId)]);
-
-export const rentals = pgTable("rentals", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  code: text("code").notNull(),
-  name: text("name").notNull(),
-  shortName: text("short_name").notNull(),
-  contractorId: integer("contractor_id").notNull().references(() => contractors.id),
-  siteId: integer("site_id").references(() => sites.id),
-  serial: text("serial").notNull(),
-  waybill: text("waybill"),
-  startOn: day("start_on").notNull(),
-  endOn: day("end_on").notNull(),
-  returnedOn: day("returned_on"),
-  currency: text("currency").$type<Currency>().notNull(),
-  dayRate: money("day_rate").notNull(),
-  offHireAskedAt: at("off_hire_asked_at"),
-  importId: integer("import_id"),
-}, (t) => [index("rentals_company").on(t.companyId), index("rentals_contractor").on(t.contractorId)]);
-
-export const stock = pgTable("stock", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  code: text("code").notNull(),
-  name: text("name").notNull(),
-  shortName: text("short_name").notNull(),
-  unit: text("unit").notNull().default("off"),
-  serial: text("serial").notNull().default(""),
-  siteId: integer("site_id").notNull().references(() => sites.id),
-  onHand: doublePrecision("on_hand").notNull().default(0),
-  minimum: doublePrecision("minimum").notNull().default(0),
-  atRepair: doublePrecision("at_repair").notNull().default(0),
-  countedAt: at("counted_at"),
-  changedAt: at("changed_at"),
-  changedBy: text("changed_by"),
-  changeNote: text("change_note"),
-  arrivedOn: day("arrived_on"),
-  importId: integer("import_id"),
-}, (t) => [index("stock_company").on(t.companyId), index("stock_serial").on(t.companyId, t.serial)]);
-
-export const movements = pgTable("movements", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  stockId: integer("stock_id").references(() => stock.id, { onDelete: "cascade" }),
-  title: text("title").notNull(),
-  movement: text("movement").notNull(),
+  openingCertified: number; openingPaid: number;
+  contactName: string | null; contactRole: string | null; contactEmail: string | null; importId: number | null;
+};
+export type Invoice = { id: number; companyId: number; contractorId: number; number: string | null; period: string; amount: number; dueOn: string; remindedOn: string | null; remindedTo: string | null };
+export type Payment = { id: number; companyId: number; invoiceId: number; amount: number; paidOn: string; reference: string | null; byUserId: number | null };
+export type Rental = {
+  id: number; companyId: number; code: string; name: string; shortName: string; contractorId: number; siteId: number | null; serial: string; waybill: string | null; startOn: string; endOn: string; returnedOn: string | null;
+  currency: Currency; dayRate: number; offHireAskedAt: Date | null; importId: number | null;
+};
+export type Stock = {
+  id: number; companyId: number; code: string; name: string; shortName: string; unit: string; serial: string; siteId: number; onHand: number; minimum: number; atRepair: number;
+  countedAt: Date | null; changedAt: Date | null; changedBy: string | null; changeNote: string | null; arrivedOn: string | null; importId: number | null;
+};
+export type Movement = {
+  id: number; companyId: number; stockId: number | null; title: string; movement: string;
   /** Shown in the material's history. */
-  note: text("note"),
-  reference: text("reference"),
-  quantity: doublePrecision("quantity").notNull(),
-  by: text("by").notNull(),
-  at: at("at").notNull(),
-}, (t) => [index("movements_company").on(t.companyId, t.at), index("movements_stock").on(t.stockId)]);
-
+  note: string | null; reference: string | null; quantity: number; by: string; at: Date;
+};
 /** Stock on its way in, or already in. */
-export const deliveries = pgTable("deliveries", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  stockId: integer("stock_id").references(() => stock.id, { onDelete: "set null" }),
-  siteId: integer("site_id").references(() => sites.id),
+export type Delivery = {
+  id: number; companyId: number; stockId: number | null; siteId: number | null;
   /** "Casing, 60" on the calendar, "Casing, 60 joints" where there is room. */
-  label: text("label").notNull(),
-  longLabel: text("long_label").notNull(),
-  quantity: doublePrecision("quantity"),
-  unit: text("unit"),
-  waybill: text("waybill"),
-  supplier: text("supplier"),
-  dueOn: day("due_on").notNull(),
-  status: text("status").$type<"expected" | "arrived" | "received">().notNull().default("expected"),
-}, (t) => [index("deliveries_company").on(t.companyId, t.dueOn), index("deliveries_stock").on(t.stockId)]);
-
-export const tanks = pgTable("tanks", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  siteId: integer("site_id").notNull().references(() => sites.id),
-  name: text("name").notNull(),
-  capacity: doublePrecision("capacity").notNull(),
-  /** Litres according to the records. */
-  litres: doublePrecision("litres").notNull().default(0),
-}, (t) => [index("tanks_company").on(t.companyId)]);
-
-export const agoDays = pgTable("ago_days", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  siteId: integer("site_id").notNull().references(() => sites.id),
-  on: day("on").notNull(),
-  opening: doublePrecision("opening").notNull(),
-  received: doublePrecision("received").notNull().default(0),
-  used: doublePrecision("used").notNull().default(0),
-}, (t) => [uniqueIndex("ago_days_site_on").on(t.siteId, t.on)]);
-
-/** What AGO is used for. These are the columns of the daily sheet. */
-export const agoServices = pgTable("ago_services", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  name: text("name").notNull(),
-  sort: integer("sort").notNull().default(0),
-  /** Kept for old days but no longer offered. */
-  hidden: boolean("hidden").notNull().default(false),
-}, (t) => [uniqueIndex("ago_services_name").on(t.companyId, t.name)]);
-
-/** Litres one service used on one day. The day's total is kept in ago_days. */
-export const agoUses = pgTable("ago_uses", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  siteId: integer("site_id").notNull().references(() => sites.id),
-  serviceId: integer("service_id").notNull().references(() => agoServices.id),
-  on: day("on").notNull(),
-  litres: doublePrecision("litres").notNull(),
-  note: text("note"),
-  by: text("by").notNull(),
-}, (t) => [uniqueIndex("ago_uses_cell").on(t.siteId, t.on, t.serviceId), index("ago_uses_company").on(t.companyId, t.on)]);
-
-export const agoDeliveries = pgTable("ago_deliveries", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  tankId: integer("tank_id").notNull().references(() => tanks.id),
-  on: day("on").notNull(),
-  litres: doublePrecision("litres").notNull(),
-  waybill: text("waybill"),
-  supplier: text("supplier").notNull(),
-  /** Litres missing at the next dip. */
-  short: doublePrecision("short").notNull().default(0),
-  status: text("status").$type<"ok" | "short" | "queried" | "accepted">().notNull().default("ok"),
-}, (t) => [index("ago_deliveries_company").on(t.companyId, t.on)]);
-
-export const agoDips = pgTable("ago_dips", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  tankId: integer("tank_id").notNull().references(() => tanks.id),
-  on: day("on").notNull(),
-  at: at("at").notNull(),
-  litres: doublePrecision("litres").notNull(),
-  records: doublePrecision("records").notNull(),
-  by: text("by").notNull(),
-}, (t) => [index("ago_dips_company").on(t.companyId, t.on)]);
-
-export const backloads = pgTable("backloads", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  number: text("number").notNull(),
-  vessel: text("vessel").notNull(),
-  waybill: text("waybill"),
-  fromSiteId: integer("from_site_id").notNull().references(() => sites.id),
-  toSiteId: integer("to_site_id").notNull().references(() => sites.id),
-  sailOn: day("sail_on").notNull(),
-  status: text("status").$type<BackloadStatus>().notNull().default("packing"),
-  packedBy: text("packed_by"),
-  checkedBy: text("checked_by"),
-  loadedBy: text("loaded_by"),
-  signedAt: at("signed_at"),
-  departedAt: at("departed_at"),
-  dueAt: at("due_at"),
-  receivedAt: at("received_at"),
-  receivedBy: text("received_by"),
-  receiver: text("receiver"),
-}, (t) => [index("backloads_company").on(t.companyId, t.sailOn)]);
-
-export const backloadLines = pgTable("backload_lines", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  backloadId: integer("backload_id").notNull().references(() => backloads.id, { onDelete: "cascade" }),
-  line: integer("line").notNull(),
-  unitNo: text("unit_no").notNull(),
-  contents: text("contents").notNull(),
-  owner: text("owner").notNull(),
-  kg: integer("kg").notNull(),
-  reason: text("reason").$type<Reason>().notNull(),
-  quantity: doublePrecision("quantity"),
+  label: string; longLabel: string; quantity: number | null; unit: string | null; waybill: string | null; supplier: string | null; dueOn: string; status: "expected" | "arrived" | "received";
+};
+/** `litres` is what the records say is in it. */
+export type Tank = { id: number; companyId: number; siteId: number; name: string; capacity: number; litres: number };
+export type AgoDayRow = { id: number; companyId: number; siteId: number; on: string; opening: number; received: number; used: number };
+/** What AGO is used for: the columns of the daily sheet. Hidden ones are kept for old days but no longer offered. */
+export type AgoServiceRow = { id: number; companyId: number; name: string; sort: number; hidden: boolean };
+/** Litres one service used on one day. The day's total is kept in agoDays. */
+export type AgoUseRow = { id: number; companyId: number; siteId: number; serviceId: number; on: string; litres: number; note: string | null; by: string };
+/** `short` is the litres missing at the next dip. */
+export type AgoDeliveryRow = { id: number; companyId: number; tankId: number; on: string; litres: number; waybill: string | null; supplier: string; short: number; status: "ok" | "short" | "queried" | "accepted" };
+export type AgoDipRow = { id: number; companyId: number; tankId: number; on: string; at: Date; litres: number; records: number; by: string };
+export type Backload = {
+  id: number; companyId: number; number: string; vessel: string; waybill: string | null; fromSiteId: number; toSiteId: number; sailOn: string; status: BackloadStatus; packedBy: string | null; checkedBy: string | null; loadedBy: string | null;
+  signedAt: Date | null; departedAt: Date | null; dueAt: Date | null; receivedAt: Date | null; receivedBy: string | null; receiver: string | null;
+};
+export type BackloadLine = {
+  id: number; companyId: number; backloadId: number; line: number; unitNo: string; contents: string; owner: string; kg: number; reason: Reason; quantity: number | null;
   /** The stock record it leaves, and the one it joins on shore. */
-  fromStockId: integer("from_stock_id").references(() => stock.id, { onDelete: "set null" }),
-  toStockId: integer("to_stock_id").references(() => stock.id, { onDelete: "set null" }),
-  rentalId: integer("rental_id").references(() => rentals.id, { onDelete: "set null" }),
+  fromStockId: number | null; toStockId: number | null; rentalId: number | null;
   /** Fixed once the load is received. */
-  outcome: text("outcome"),
-  missing: boolean("missing").notNull().default(false),
-}, (t) => [index("lines_backload").on(t.backloadId)]);
-
-export const files = pgTable("files", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  name: text("name").notNull(),
-  type: text("type").$type<FileType>().notNull(),
+  outcome: string | null; missing: boolean;
+};
+export type FileRecord = {
+  id: number; companyId: number; name: string; type: FileType;
   /** Empty until something is uploaded: a paper we are still waiting for. */
-  bytes: bigint("bytes", { mode: "number" }),
-  mime: text("mime"),
-  storageKey: text("storage_key"),
-  missing: boolean("missing").notNull().default(false),
-  belongsLabel: text("belongs_label").notNull(),
-  belongsSub: text("belongs_sub").notNull().default(""),
-  entity: text("entity").$type<Entity>(),
-  entityId: integer("entity_id"),
-  contractorId: integer("contractor_id").references(() => contractors.id, { onDelete: "set null" }),
-  addedBy: text("added_by"),
-  addedOn: day("added_on"),
-  expiresOn: day("expires_on"),
-  visibility: text("visibility").$type<"everyone" | "money">().notNull().default("everyone"),
-  versions: integer("versions").notNull().default(1),
-  askedAt: at("asked_at"),
-  details: jsonb("details").$type<FileDetails>().notNull().default({}),
-  removedAt: at("removed_at"),
-}, (t) => [index("files_company").on(t.companyId)]);
-
-export const activity = pgTable("activity", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  at: at("at").notNull(),
-  who: text("who").notNull(),
-  whoSub: text("who_sub").notNull().default(""),
-  title: text("title").notNull(),
-  sub: text("sub").notNull().default(""),
+  bytes: number | null; mime: string | null; storageKey: string | null; missing: boolean;
+  belongsLabel: string; belongsSub: string; entity: Entity | null; entityId: number | null; contractorId: number | null; addedBy: string | null; addedOn: string | null; expiresOn: string | null;
+  visibility: "everyone" | "money"; versions: number; askedAt: Date | null; details: FileDetails; removedAt: Date | null;
+};
+export type Activity = {
+  id: number; companyId: number; at: Date; who: string; whoSub: string; title: string; sub: string;
   /** One-line version for the Overview. */
-  short: text("short"),
-  before: text("before"),
-  after: text("after"),
-  kind: text("kind").$type<ActivityKind>().notNull(),
-  area: text("area").$type<Area>().notNull(),
-  tone: text("tone").$type<"red">(),
-  entity: text("entity").$type<Entity>(),
-  entityId: integer("entity_id"),
-  detail: jsonb("detail").$type<ActivityDetail>().notNull().default({}),
-}, (t) => [index("activity_company").on(t.companyId, t.at)]);
-
-/** What happened to one rental, contractor or other record. */
-export const history = pgTable("history", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  entity: text("entity").$type<Entity>().notNull(),
-  entityId: integer("entity_id").notNull(),
-  at: at("at").notNull(),
-  who: text("who").notNull(),
-  text: text("text").notNull(),
-  /** Shown in the side panel as well as in the full history. */
-  panel: boolean("panel").notNull().default(true),
-}, (t) => [index("history_entity").on(t.entity, t.entityId)]);
-
-export const messages = pgTable("messages", {
-  id: serial("id").primaryKey(),
-  companyId: integer("company_id").references(() => companies.id, { onDelete: "cascade" }),
-  to: text("to").notNull(),
-  subject: text("subject").notNull(),
-  body: text("body").notNull(),
-  status: text("status").$type<"sent" | "kept" | "failed">().notNull(),
-  at: at("at").notNull(),
-  entity: text("entity").$type<Entity>(),
-  entityId: integer("entity_id"),
-});
-
-export const tasks = pgTable("tasks", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  stockId: integer("stock_id").references(() => stock.id, { onDelete: "cascade" }),
-  title: text("title").notNull(),
-  assignee: text("assignee").notNull(),
-  createdAt: at("created_at").notNull(),
-  doneAt: at("done_at"),
-});
-
-export const reportRuns = pgTable("report_runs", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  report: text("report").$type<ReportKey>().notNull(),
-  at: at("at").notNull(),
-  by: text("by").notNull(),
-}, (t) => [index("report_runs_company").on(t.companyId, t.at)]);
-
-export const reportSchedules = pgTable("report_schedules", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  report: text("report").$type<ReportKey>().notNull(),
-  every: text("every").$type<"monday" | "day" | "month">().notNull(),
-  time: text("time").notNull(),
-  recipients: jsonb("recipients").$type<string[]>().notNull(),
-  goesTo: text("goes_to"),
-  formats: jsonb("formats").$type<("PDF" | "Excel")[]>().notNull(),
-  nextAt: at("next_at").notNull(),
-});
-
-export const imports = pgTable("imports", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  kind: text("kind").$type<ImportKind>().notNull(),
-  filename: text("filename").notNull(),
-  sheet: text("sheet").notNull(),
-  columns: jsonb("columns").$type<string[]>().notNull(),
-  rows: jsonb("rows").$type<string[][]>().notNull(),
-  mapping: jsonb("mapping").$type<string[]>().notNull(),
-  matched: integer("matched").notNull().default(0),
-  dateOrder: text("date_order").$type<"dmy" | "mdy" | "ymd">().notNull().default("dmy"),
-  onExisting: text("on_existing").$type<"update" | "skip" | "ask">().notNull().default("update"),
-  fixes: jsonb("fixes").$type<Record<string, Record<string, string>>>().notNull().default({}),
-  status: text("status").$type<"open" | "done" | "undone">().notNull().default("open"),
-  createdBy: text("created_by").notNull(),
-  createdAt: at("created_at").notNull(),
-  finishedAt: at("finished_at"),
-  result: jsonb("result").$type<ImportResult>(),
-});
-
-export const importMatches = pgTable("import_matches", {
-  id: serial("id").primaryKey(),
-  companyId: company(),
-  kind: text("kind").$type<ImportKind>().notNull(),
-  column: text("column").notNull(),
-  field: text("field").notNull(),
-}, (t) => [uniqueIndex("import_matches_column").on(t.companyId, t.kind, t.column)]);
-
+  short: string | null; before: string | null; after: string | null; kind: ActivityKind; area: Area; tone: "red" | null; entity: Entity | null; entityId: number | null; detail: ActivityDetail;
+};
+/** What happened to one rental, contractor or other record. `panel`: shown in the side panel as well as in the full history. */
+export type History = { id: number; companyId: number; entity: Entity; entityId: number; at: Date; who: string; text: string; panel: boolean };
+/** Every email, sent or not. `kept`: no mailbox was connected at the time. */
+export type Message = {
+  id: number; companyId: number | null; to: string; subject: string; body: string; html: string | null; replyTo: string | null; attachments: { filename: string; content: Buffer }[] | null;
+  status: "waiting" | "sending" | "sent" | "kept" | "failed"; at: Date; sentAt: Date | null; tries: number; nextAt: Date; error: string | null; entity: Entity | null; entityId: number | null;
+  /** Files that came with it are dropped once it has failed for good, so it cannot be sent again as it was. */
+  lostFiles: boolean;
+  /** For a message from the contact page: when the owner dealt with it. */
+  doneAt: Date | null;
+};
+export type Task = { id: number; companyId: number; stockId: number | null; title: string; assignee: string; createdAt: Date; doneAt: Date | null };
+export type ReportRun = { id: number; companyId: number; report: ReportKey; at: Date; by: string };
+export type ReportSchedule = { id: number; companyId: number; report: ReportKey; every: "monday" | "day" | "month"; time: string; recipients: string[]; goesTo: string | null; formats: ("PDF" | "Excel")[]; nextAt: Date };
+export type Import = {
+  id: number; companyId: number; kind: ImportKind; filename: string; sheet: string; columns: string[]; rows: string[][]; mapping: string[]; matched: number; dateOrder: "dmy" | "mdy" | "ymd"; onExisting: "update" | "skip" | "ask";
+  fixes: Record<string, Record<string, string>>; status: "open" | "done" | "undone"; createdBy: string; createdAt: Date; finishedAt: Date | null; result: ImportResult | null;
+};
+export type ImportMatch = { id: number; companyId: number; kind: ImportKind; column: string; field: string };
 /** Makes sure a change sent twice, as after a dropped connection, is applied once. */
-export const changes = pgTable("changes", {
-  id: text("id").primaryKey(),
-  companyId: company(),
-  action: text("action").notNull(),
-  at: at("at").notNull(),
-  result: jsonb("result"),
-});
+export type Change = { id: string; companyId: number; action: string; at: Date; result: unknown };
+/** One for each company, with the company's id. `rev` goes up with every change, which is how open pages know to read again. */
+export type Pulse = { id: number; rev: number; by: number | null; who: string; entity: Entity | null; entityId: number | null; at: Date; /** The change alerts were last checked for, and when. */ checked: number; checkedAt: Date | null };
+/** One for each open tab. It goes away by itself when the tab stops answering. */
+export type Presence = { id: string; companyId: number; userId: number; name: string; at: Date; path: string; pop: string };
+/** Something people may want an email about. `event`: it happened once. Otherwise it stays until the reason is gone. */
+export type Alert = { id: number; companyId: number; key: string; kind: AlertKind; title: string; sub: string; href: string; tone: "red" | "yellow" | "blue"; siteId: number | null; event: boolean; by: number | null; at: Date; /** People who had an email about it. */ told: number[]; /** When the reason went away. If it comes back within a day, nobody hears about it twice. */ goneAt: Date | null };
+export type Job = { id: string; until: Date };
+
+/* The people who run Loadline itself. They are not in any company, and no company role reaches this. */
+export type OwnerRow = { id: number; name: string; email: string; passwordHash: string; createdAt: Date; lastActiveAt: Date | null };
+export type OwnerSession = { id: string; ownerId: number; expiresAt: Date };
+/** Works once. Without an `ownerId` it makes a new owner, otherwise that owner chooses a new password. */
+export type OwnerLink = { id: string; ownerId: number | null; name: string; email: string; expiresAt: Date; usedAt: Date | null };
+/** Everything owners do. Lines stay when the company they are about is gone. */
+export type OwnerLogRow = { id: number; at: Date; ownerId: number; who: string; title: string; sub: string; companyId: number | null };
+/** A line shown at the top of every page, to one company or to all of them. */
+export type Notice = { id: number; text: string; tone: "blue" | "yellow" | "red"; companyId: number | null; at: Date; by: string; until: Date | null; endedAt: Date | null };
+/** What owners wrote down about a company, with the company's id. The company never sees it. */
+export type ClientNote = { id: number; note: string; by: string; at: Date };
+
+const DAY = 86400;
+export const tables = {
+  companies: table<Company>()({ currencies: ["USD", "NGN"], fxRate: 1500, fxChangedAt: null, fxChangedBy: null, agoMinimum: 40000, warnDays: 3, pausedAt: null, pausedWhy: null }),
+  sites: table<Site>()({}, [company()]),
+  users: table<User>()({ siteId: null, status: "active", passwordHash: null, lastActiveAt: null, removedAt: null, readAlerts: [], emails: null, summaryOn: null }, [{ on: { email: 1 }, unique: true }, company()]),
+  sessions: table<SessionRow>()({}, [{ on: { userId: 1 } }, { on: { expiresAt: 1 }, expires: 0 }]),
+  tokens: table<Token>()({ usedAt: null }, [{ on: { userId: 1 } }, { on: { expiresAt: 1 }, expires: 30 * DAY }]),
+  signInAttempts: table<SignInAttempt>()({}, [{ on: { email: 1, at: 1 } }, { on: { at: 1 }, expires: DAY }]),
+  contractors: table<Contractor>()({ contractValue: 0, openingCertified: 0, openingPaid: 0, contactName: null, contactRole: null, contactEmail: null, importId: null }, [company()]),
+  invoices: table<Invoice>()({ number: null, remindedOn: null, remindedTo: null }, [company(), { on: { contractorId: 1 } }]),
+  payments: table<Payment>()({ reference: null, byUserId: null }, [company(), { on: { invoiceId: 1 } }]),
+  rentals: table<Rental>()({ siteId: null, waybill: null, returnedOn: null, offHireAskedAt: null, importId: null }, [{ on: { companyId: 1, code: 1 }, unique: true }, { on: { contractorId: 1 } }]),
+  stock: table<Stock>()({ unit: "off", serial: "", onHand: 0, minimum: 0, atRepair: 0, countedAt: null, changedAt: null, changedBy: null, changeNote: null, arrivedOn: null, importId: null }, [{ on: { companyId: 1, code: 1 }, unique: true }, company({ siteId: 1 })]),
+  movements: table<Movement>()({ stockId: null, note: null, reference: null }, [company({ at: -1 }), { on: { stockId: 1 } }]),
+  deliveries: table<Delivery>()({ stockId: null, siteId: null, quantity: null, unit: null, waybill: null, supplier: null, status: "expected" }, [company({ dueOn: 1 })]),
+  tanks: table<Tank>()({ litres: 0 }, [company()]),
+  agoDays: table<AgoDayRow>()({ received: 0, used: 0 }, [{ on: { siteId: 1, on: 1 }, unique: true }, company({ on: 1 })]),
+  agoServices: table<AgoServiceRow>()({ sort: 0, hidden: false }, [{ on: { companyId: 1, name: 1 }, unique: true }]),
+  agoUses: table<AgoUseRow>()({ note: null }, [{ on: { siteId: 1, on: 1, serviceId: 1 }, unique: true }, company({ on: 1 })]),
+  agoDeliveries: table<AgoDeliveryRow>()({ waybill: null, short: 0, status: "ok" }, [company({ on: 1 })]),
+  agoDips: table<AgoDipRow>()({}, [company({ on: 1 })]),
+  backloads: table<Backload>()({ waybill: null, status: "packing", packedBy: null, checkedBy: null, loadedBy: null, signedAt: null, departedAt: null, dueAt: null, receivedAt: null, receivedBy: null, receiver: null }, [{ on: { companyId: 1, number: 1 }, unique: true }]),
+  backloadLines: table<BackloadLine>()({ quantity: null, fromStockId: null, toStockId: null, rentalId: null, outcome: null, missing: false }, [company(), { on: { backloadId: 1 } }]),
+  files: table<FileRecord>()({ bytes: null, mime: null, storageKey: null, missing: false, belongsSub: "", entity: null, entityId: null, contractorId: null, addedBy: null, addedOn: null, expiresOn: null, visibility: "everyone", versions: 1, askedAt: null, details: {}, removedAt: null }, [company()]),
+  activity: table<Activity>()({ whoSub: "", sub: "", short: null, before: null, after: null, tone: null, entity: null, entityId: null, detail: {} }, [company({ at: -1 }), company({ entity: 1, entityId: 1 }), { on: { at: -1 } }]),
+  history: table<History>()({ panel: true }, [company({ entity: 1, entityId: 1 })]),
+  messages: table<Message>()({ companyId: null, html: null, replyTo: null, attachments: null, sentAt: null, tries: 0, error: null, entity: null, entityId: null, lostFiles: false, doneAt: null }, [{ on: { status: 1, nextAt: 1 } }, company({ at: -1 }), { on: { at: 1 }, expires: 180 * DAY }]),
+  tasks: table<Task>()({ stockId: null, doneAt: null }, [company()]),
+  reportRuns: table<ReportRun>()({}, [company({ at: -1 })]),
+  reportSchedules: table<ReportSchedule>()({ goesTo: null }, [company(), { on: { nextAt: 1 } }]),
+  imports: table<Import>()({ matched: 0, dateOrder: "dmy", onExisting: "update", fixes: {}, status: "open", finishedAt: null, result: null }, [company()]),
+  importMatches: table<ImportMatch>()({}, [{ on: { companyId: 1, kind: 1, column: 1 }, unique: true }]),
+  changes: table<Change>()({ result: null }, [{ on: { at: 1 }, expires: 120 * DAY }]),
+  pulse: table<Pulse>()({ rev: 0, by: null, who: "", entity: null, entityId: null, checked: -1, checkedAt: null }),
+  presence: table<Presence>()({ path: "", pop: "" }, [company(), { on: { at: 1 }, expires: 120 }]),
+  alerts: table<Alert>()({ siteId: null, event: false, by: null, told: [], goneAt: null }, [{ on: { companyId: 1, key: 1 }, unique: true }, { on: { at: 1 } }]),
+  jobs: table<Job>()({ until: new Date(0) }),
+  owners: table<OwnerRow>()({ lastActiveAt: null }, [{ on: { email: 1 }, unique: true }]),
+  ownerSessions: table<OwnerSession>()({}, [{ on: { ownerId: 1 } }, { on: { expiresAt: 1 }, expires: 0 }]),
+  ownerLinks: table<OwnerLink>()({ ownerId: null, name: "", email: "", usedAt: null }, [{ on: { expiresAt: 1 }, expires: 30 * DAY }]),
+  ownerLog: table<OwnerLogRow>()({ sub: "", companyId: null }, [{ on: { at: -1 } }, company({ at: -1 })]),
+  notices: table<Notice>()({ companyId: null, until: null, endedAt: null }, [company()]),
+  clientNotes: table<ClientNote>()({ note: "" }),
+};
+export type Tables = typeof tables;
+export type TableName = keyof Tables;
 
 export type Currency = "USD" | "NGN";
 export type Role = "Super admin" | "Manager" | "Finance" | "Materials" | "Field" | "Viewer";
@@ -434,19 +191,7 @@ export type ActivityDetail = {
   /** Enough to put the old value back. */
   undo?: { action: string; payload: Record<string, unknown>; label: string };
 };
-export type FileDetails = {
-  waybill?: string;
-  supplier?: string;
-  sentLabel?: string;
-  sent?: number;
-  unit?: string;
-  from?: string;
-  to?: string;
-  base?: string;
-  date?: string;
-  items?: { item: string; unit: string; sent: number; flag?: boolean }[];
-  receivedNote?: string;
-};
+export type FileDetails = { waybill?: string; supplier?: string; sent?: number };
 export type ImportResult = {
   added: number; updated: number; left: number;
   places: { name: string; added: number; updated: number; low: number }[];

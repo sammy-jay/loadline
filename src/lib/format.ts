@@ -35,6 +35,7 @@ export const kilo = (n: number) => `${(n / 1000).toFixed(1)}k`;
 export const tonnes = (kg: number) => `${(kg / 1000).toFixed(1)} t`;
 export const plural = (n: number, one: string, many = one + "s") => `${num(n)} ${n === 1 ? one : many}`;
 export function fileSize(bytes: number) {
+  if (!bytes) return "0 KB";
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
