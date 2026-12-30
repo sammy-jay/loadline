@@ -40,6 +40,12 @@ export const TOPICS: { id: string; title: string; list: Question[] }[] = [
     { q: "Does Loadline pay contractors?", a: <p>No. It records what is owed and what you have paid. The payment itself is made through your bank.</p> },
     { q: "How do I get a report every Monday?", a: <p>Open Reports and choose Schedule a report. Pick the report, the day, the time, the format and who receives it.</p> },
   ] },
+  { id: "paying", title: "Paying for Loadline", list: [
+    { q: "What does Loadline cost?", a: <p>One monthly price for your whole company, with free days at the start. {L("/pricing", "See the price")}.</p> },
+    { q: "How do I pay?", a: <ol><li>Open Billing in the menu. Super admins and Finance can see it.</li><li>Choose how many months, and Paystack or Stripe.</li><li>Pay on their page. You come back to Loadline, and the receipt is under Payments.</li></ol> },
+    { q: "How do I stop the monthly renewal?", a: <p>Open Billing and choose Stop renewal. The card is forgotten and not charged again. You keep what you have paid for.</p> },
+    { q: "Why is Loadline read-only?", a: <p>The last payment ran out some days ago. Your records are all there and can be opened and exported. Recording starts again the moment a Super admin or Finance pays on the Billing page. Changes made offline wait on that device until then.</p> },
+  ] },
   { id: "access", title: "Accounts and access", list: [
     { q: "I forgot my password", a: <p>Open {L("/forgot", "Choose a new password")} and enter your work email. The link works for one hour. If nothing arrives, check the address with whoever invited you.</p> },
     { q: "My account is locked", a: <p>Five wrong passwords lock an address for 15 minutes. Wait, or choose a new password.</p> },

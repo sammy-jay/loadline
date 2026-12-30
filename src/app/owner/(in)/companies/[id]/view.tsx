@@ -6,6 +6,7 @@ import { Icon } from "@/components/icons";
 import { Empty, Field, Head, I, Kpi, KV, Log, PickRow, useChoice } from "@/components/ui";
 import { dm, dMonthYear, local, when } from "@/lib/dates";
 import { fileSize, num, plural } from "@/lib/format";
+import { CompanyBilling } from "@/owner/ui/billing";
 import { OwnerForm } from "@/owner/ui/form";
 import { useOwner } from "@/owner/ui/live";
 import { LastSeen, PersonSide, StatePill, UserPill, Who } from "@/owner/ui/parts";
@@ -13,7 +14,7 @@ import { OwnerTop } from "@/owner/ui/shell";
 import type { ViewOf } from "@/owner/views";
 
 type Data = ViewOf<"company">;
-export function Company({ c, week, people, sites, note, log, bytes, use }: Data) {
+export function Company({ c, bill, week, people, sites, note, log, bytes, use }: Data) {
   const { act, toast, shell: { today } } = useOwner(), [id, pick] = useChoice<string>("person", ""), [ask, setAsk] = useState<"" | "pause" | "delete">(""), [busy, setBusy] = useState(false);
   const paused = c.state === "paused", all = people.map((u) => ({ ...u, companyId: c.id, company: c.name, paused })), sel = all.find((u) => String(u.id) === id);
   const here = all.filter((u) => u.status !== "removed"), gone = all.length - here.length;
@@ -35,6 +36,7 @@ export function Company({ c, week, people, sites, note, log, bytes, use }: Data)
             <thead><tr><th style={{ width: "44%" }}>Person</th><th style={{ width: "18%" }}>Role</th><th className="r" style={{ width: "24%" }}>Last seen</th><th className="r" style={{ width: "14%" }}>Status</th></tr></thead>
             <tbody>{[...here, ...all.filter((u) => u.status === "removed")].map((u) => <PickRow key={u.id} on={u.id === sel?.id} onPick={() => pick(u.id === sel?.id ? "" : String(u.id))}><th className="t"><button className="row-btn plain" onClick={() => pick(u.id === sel?.id ? "" : String(u.id))}><Who u={u} more={u.role} /></button></th><td>{u.role}</td><td className="r v2 s-in"><LastSeen at={u.lastActiveAt} online={u.online} /></td><td className="r v1"><UserPill status={u.status} /></td></PickRow>)}</tbody></table></div> : <Empty icon="team" title="Nobody here" />}
         </section>
+        <CompanyBilling c={c} bill={bill} />
         <section className="sec"><Head title="What they keep in Loadline" /><p className="m">How many of each. What is in them stays between the company and its people.</p>
           <dl className="own-use">{use.map((u) => <div key={u.label}><dt>{u.label}</dt><dd className={u.n ? undefined : "m"}>{u.n ? num(u.n) : "None"}</dd></div>)}</dl></section>
         <Danger c={c} onDelete={() => setAsk("delete")} />
@@ -72,7 +74,7 @@ function Pause({ c, onClose }: { c: Data["c"]; onClose(): void }) {
 function Delete({ c, onClose }: { c: Data["c"]; onClose(): void }) {
   const { act } = useOwner(), router = useRouter(), [name, setName] = useState("");
   return <OwnerForm danger title={`Delete ${c.name}?`} submit="Delete for good" ready={name.trim() === c.name} onClose={onClose} run={async () => { const out = await act("company.delete", { id: c.id, name }, `${c.name} was deleted`); if (out.ok) router.replace("/owner/companies"); return out; }}>
-    <p className="note red">This cannot be undone. {plural(c.people, "account")}, every record, the activity log and all files go.</p>
+    <p className="note red">This cannot be undone. {plural(c.people, "account")}, every record, the activity log and all files go. Payments they made to you stay in your list.</p>
     <Field label={`Type ${c.name} to confirm`} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
   </OwnerForm>;
 }

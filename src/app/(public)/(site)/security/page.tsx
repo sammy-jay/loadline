@@ -38,6 +38,10 @@ export default function Page() {
       <div className="prose"><p>The people who run Loadline look after accounts from a page of their own, with a separate sign-in. It shows your company, its people, when they were last active and how much is recorded. It does not show your rentals, stock, payments, files or the text of your emails.</p><p>They can send a new password link, choose another Super admin when yours has left, sign someone out, remove or restore access, and pause a company. Your activity log shows each of these.</p></div>
     </div></section>
     <section className="band"><div className="two even">
+      <div><h2>Paying is kept apart</h2></div>
+      <div className="prose"><p>Card details are typed on the page of Paystack or Stripe, never in Loadline. If you choose monthly renewal, we keep a code that only works for Loadline, and show you the card&rsquo;s last four digits.</p><p>A payment counts only after the provider itself has confirmed it, with the right amount and currency. Only Super admins and Finance can see the bill or pay it.</p></div>
+    </div></section>
+    <section className="band sky"><div className="two even">
       <div><h2>The copy on your device</h2></div>
       <div className="prose"><p>To work without a connection, Loadline keeps a copy of your records in the browser. It holds only what your role can see.</p><p>The copy is removed when you sign out, and it is never shown to the next person who signs in on that device. It is not encrypted by Loadline, so lock shared computers and sign out at the end of a shift.</p><p>You choose which sites and how many days are kept.</p></div>
     </div></section>

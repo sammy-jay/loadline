@@ -14,6 +14,7 @@ The design is a 47-artboard canvas, "Loadline operator design". This plan turns 
 | Email | Any SMTP mailbox. Emails are written to the database first, then sent, and tried again if the mailbox is down | No alert is lost, and the mailbox can change |
 | Money | Whole cents and kobo, in the currency billed. The exchange rate is only used for combined totals | Matches the Settings screen |
 | Sign-in | Email and password, server-side sessions | No outside service needed |
+| Payments | Paystack and Stripe pages, with Loadline keeping the paid-until date itself | No card numbers here, and one rule for both providers and for bank transfers |
 | Changes | Every write goes through one endpoint, `/api/do`, with a client id | Lets the same change run online, or wait offline and be sent once |
 | Styling | Plain CSS with the design's own values | Closest match to the design |
 
@@ -30,9 +31,11 @@ The design is a 47-artboard canvas, "Loadline operator design". This plan turns 
 9. Together: live updates, who is online, clashes, email alerts and the morning summary
 10. Phones and tablets: bottom bar, lists in place of tables, pop-ups from the bottom
 11. Owner dashboard: every company and person, pausing, notices, messages, emails and an owner log, with its own sign-in
-12. Checks: calculation tests, end-to-end tests, screenshot comparison with the design
+12. Billing: a monthly price per company, Paystack and Stripe, renewals, reminders, read-only when unpaid, and a Billing page for companies and for the owner
+13. Checks: calculation tests, end-to-end tests, screenshot comparison with the design
 
 ## Before real use
 
 - Set `MONGODB_URI`, `APP_URL`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`. The README says where each one comes from
+- Set the Paystack or Stripe keys, pay once with a test card, then switch to live keys and press Start charging
 - Set `CONTACT_EMAIL` and `LEGAL_NAME`, and have the privacy and terms pages checked

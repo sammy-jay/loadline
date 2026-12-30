@@ -26,7 +26,7 @@ export function OwnerNav() {
   const [open, setOpen] = useState(false), box = useAway(open, () => setOpen(false));
   const groups: [string, Item[]][] = [
     ["", [["/owner", "Overview", "overview"]]],
-    ["Clients", [["/owner/companies", "Companies", "building", shell.companies.length || undefined], ["/owner/people", "People", "team"]]],
+    ["Clients", [["/owner/companies", "Companies", "building", shell.companies.length || undefined], ["/owner/people", "People", "team"], ["/owner/billing", "Billing", "card"]]],
     ["Contact", [["/owner/messages", "Messages", "message", shell.letters || undefined], ["/owner/notices", "Notices", "horn"], ["/owner/emails", "Emails", "mail"]]],
     ["Loadline", [["/owner/log", "Owner log", "history"], ["/owner/settings", "Settings", "settings"]]],
   ];

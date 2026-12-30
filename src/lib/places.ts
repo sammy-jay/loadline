@@ -2,7 +2,7 @@
 const PAGES: [RegExp, string][] = [
   [/^\/overview/, "Overview"], [/^\/calendar/, "Calendar"], [/^\/rentals/, "Rentals"], [/^\/inventory/, "Inventory"], [/^\/ago/, "AGO tracker"], [/^\/backload\/\d+/, "A manifest"], [/^\/backload/, "Backload"],
   [/^\/service-charges/, "Service charges"], [/^\/contractors\/\d+/, "A contractor"], [/^\/contractors/, "Contractors"], [/^\/files\/\d+/, "A file"], [/^\/files/, "Files"], [/^\/reports/, "Reports"],
-  [/^\/activity/, "Activity log"], [/^\/team/, "Team"], [/^\/settings/, "Settings"], [/^\/import/, "Importing from Excel"], [/^\/sync/, "Offline changes"],
+  [/^\/activity/, "Activity log"], [/^\/team/, "Team"], [/^\/settings/, "Settings"], [/^\/billing/, "Billing"], [/^\/import/, "Importing from Excel"], [/^\/sync/, "Offline changes"],
 ];
 const DOING: Record<string, string> = {
   "add-rental": "Adding a rental", "off-hire": "Asking for off-hire", extend: "Extending a hire", returned: "Returning a rental", "add-stock": "Adding stock", issue: "Issuing stock", count: "Counting stock", "edit-stock": "Changing a material", repaired: "Putting repairs back",

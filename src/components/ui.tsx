@@ -50,7 +50,7 @@ export function Find({ label, value, onChange, width, style }: { label: string; 
   return <label className="find" style={{ ...(width ? { flexBasis: width } : {}), ...style }}><Icon name="search" size={14} /><input type="search" aria-label={label} placeholder={label} value={value} onChange={(e) => onChange(e.target.value)} /></label>;
 }
 export function Seg<K extends string>({ value, onPick, items, label }: { value: K; onPick(k: K): void; items: [K, string][]; label: string }) {
-  return <div className="seg" role="group" aria-label={label}>{items.map(([k, text]) => <button key={k} aria-pressed={k === value} onClick={() => onPick(k)}>{text}</button>)}</div>;
+  return <div className="seg" role="group" aria-label={label}>{items.map(([k, text]) => <button type="button" key={k} aria-pressed={k === value} onClick={() => onPick(k)}>{text}</button>)}</div>;
 }
 /** Which currency money is shown in. */
 export const CurrencySeg = ({ value, onPick }: { value: ShowIn; onPick(v: ShowIn): void }) => (

@@ -13,6 +13,7 @@ import { nextRun } from "@/lib/schedule";
 import { remind } from "@/actions/money";
 import { buildReport, periodText } from "./report";
 import { seenBy } from "./session";
+import { isLocked, working } from "@/billing/state";
 import { getContractors } from "./tables";
 
 /** Monthly reports cover the month that has ended. The others cover the last seven days. */
@@ -31,8 +32,8 @@ export async function sendReports() {
     if (!mine) continue;
     try {
       const seen = await seenBy(db, x.companyId);
-      // A paused company skips its turn, so nothing piles up for later.
-      if (!seen || seen.company.pausedAt) continue;
+      // A paused company, or one that did not pay, skips its turn, so nothing piles up for later.
+      if (!seen || seen.company.pausedAt || (await isLocked(db, x.companyId))) continue;
       const people = await db.users.find({ companyId: x.companyId, email: { $in: x.recipients } });
       // An address outside the team gets the copy without money.
       const roleOf = (email: string): Role | null => { const p = people.find((u) => u.email === email); return p ? (p.status === "active" ? p.role : null) : "Field"; };
@@ -67,7 +68,7 @@ export async function sendReminders() {
   const db = await getDb(), at = now(), { date: on, time } = local(at);
   if (time < "06:00") return 0;
   let sent = 0;
-  for (const { id: companyId } of await db.companies.find({ pausedAt: null })) await once(async () => {
+  for (const { id: companyId } of await working(db)) await once(async () => {
     for (const con of await getContractors(companyId)) for (const inv of con.invoices) {
       if (inv.balance <= 0 || inv.dueOn >= on || (inv.remindedOn && addDays(inv.remindedOn, 7) > on)) continue;
       try {

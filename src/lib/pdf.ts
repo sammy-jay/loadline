@@ -2,6 +2,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import type { Currency } from "@/db/schema";
+import { dMonthYear, local } from "./dates";
+import { money, plural } from "./format";
 import { SHEET, tableSizes, textOf, type Cell, type Report, type Table } from "./report-model";
 
 const PAGE = { w: 595.28, h: 841.89 };
@@ -113,3 +116,18 @@ export async function reportPdf(r: Report): Promise<Uint8Array> {
   return b.doc.save();
 }
 
+/** One page that says what was paid, by whom and for what. */
+export async function receiptPdf(c: { id: number; company: string; amount: number; currency: Currency; months: number; from: string | null; until: string | null; paidAt: Date | null; how: string | null; reference: string; live: boolean; refunded: number }): Promise<Uint8Array> {
+  const seller = process.env.LEGAL_NAME?.trim() || "Loadline", b = await board(`Receipt ${c.id}`, seller, SHEET.width), L = SHEET.pad, R = SHEET.width - SHEET.pad;
+  b.sheet();
+  b.text("Receipt", L, 52, { size: 22, weight: 600 }); b.text(seller, R, 52, { size: 13, weight: 600, right: true });
+  b.box(L, 87, R - L, 3, BLUE);
+  let y = 124;
+  const line = (k: string, v: string) => { b.text(k, L, y, { color: MUTED }); b.text(v, L + 170, y, { weight: 500, room: R - L - 170 }); y += 28; b.box(L, y - 14, R - L, 1, LINE); };
+  line("Receipt number", String(c.id)); line("Received from", c.company); if (c.paidAt) line("Paid on", dMonthYear(local(c.paidAt).date)); line("Paid with", c.how ?? "By hand"); line("Reference", c.reference);
+  line("For", `Loadline, ${plural(c.months, "month")}${c.from && c.until ? `, ${dMonthYear(c.from)} to ${dMonthYear(c.until)}` : ""}`);
+  y += 14; b.text("Amount paid", L, y, { size: 13, weight: 600 }); b.text(money(c.amount, c.currency), R, y, { size: 20, weight: 600, right: true });
+  if (c.refunded) { y += 28; b.text("Given back", L, y); b.text(money(c.refunded, c.currency), R, y, { weight: 500, right: true }); }
+  if (!c.live) { y += 40; b.text("This was a test. No money was moved.", L, y, { weight: 600, color: "#b42318" }); }
+  return b.doc.save();
+}

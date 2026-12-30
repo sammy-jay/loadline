@@ -64,7 +64,7 @@ export const AREAS: Area[] = [
   {
     slug: "bills", name: "Bills and contractors", icon: "receipt", line: "What you owe, in naira and dollars", section: "Service charges", view: "252 58 118 85",
     title: "Know what you owe, to whom and by when", lead: "Invoices stay in the currency they came in. Totals are combined at the rate you set.",
-    alt: "The service charges page. $221,569 is outstanding, and Kestrel Lifting is 18 days late.",
+    alt: "The service charges page. $222,000 is outstanding, and Kestrel Lifting is 18 days late.",
     points: [
       ["Late, soon and later", "See what is overdue, what falls due in seven days and what comes after."],
       ["Part payments", "Record each payment with its bank reference. The balance follows."],

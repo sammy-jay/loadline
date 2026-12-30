@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { withSession } from "@/lib/http";
-import { action, perform, Refuse, z, type Actions } from "@/actions/engine";
+import { action, mustBePaid, perform, Refuse, z, type Actions } from "@/actions/engine";
 import { dropKept, ending, keep, looksRight, MAX_BYTES, TYPES } from "@/lib/storage";
 import { can } from "@/lib/roles";
+import { getDb } from "@/db";
 
 const meta = z.object({
   type: z.enum(["Waybill", "Photo", "Certificate", "Invoice"]), entity: z.enum(["stock", "rental", "contractor", "backload", "ago", "invoice"]), entityId: z.number().int().positive(),
@@ -14,6 +15,7 @@ const meta = z.object({
 export const POST = (req: Request) => withSession(req, async (s) => {
   if (s.user.role === "Viewer") throw new Refuse("Your role cannot upload files", 403);
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES + 1e6) throw new Refuse("Files can be up to 25 MB", 413);
+  await mustBePaid(await getDb(), s.company.id);
   const form = await req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) throw new Refuse("Pick a file");

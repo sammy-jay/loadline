@@ -28,7 +28,7 @@ export function SignInForm({ paused }: { paused: string | null }) {
     </form>
   );
 }
-export function SetUpForm() {
+export function SetUpForm({ price }: { price: string }) {
   const [s, act, busy] = useActionState(setUp, {});
   const f = (label: string, name: string, placeholder: string, more = {}) => <Field label={label} name={name} placeholder={placeholder} defaultValue={s.values?.[name] ?? ""} {...more} />;
   return (
@@ -41,6 +41,7 @@ export function SetUpForm() {
       <div><b>Currencies you pay in</b><div style={{ display: "flex", gap: 22 }}><label className="check"><input type="checkbox" name="USD" defaultChecked />US dollar, $</label><label className="check"><input type="checkbox" name="NGN" defaultChecked />Naira, ₦</label></div></div>
       <Wrong s={s} />
       <Go busy={busy}>Create company</Go>
+      <p className="m">{price}</p>
       <p className="m">Already set up? <Link href="/sign-in">Sign in</Link></p>
     </form>
   );

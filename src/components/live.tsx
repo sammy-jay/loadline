@@ -165,7 +165,8 @@ function Provider({ first, failed, children }: { first: Seen<"shell">; failed: {
         const r = await sure(() => (w.kind === "file" ? sendFile(w.file!, w.fileName!, w.payload, w.id, w.madeAt) : post({ action: w.action, payload: w.payload, clientId: w.id, madeAt: w.madeAt, was: w.was, take: w.take })));
         const data = r.body.data as Waiting["conflict"];
         if (r.status < 300) { await queue.drop(w.id); sent++; }
-        else if (r.status === 401 || r.status >= 500) break;
+        // Not paid for yet: the changes stay here, and go out once it is.
+        else if (r.status === 401 || r.status === 402 || r.status >= 500) break;
         else await queue.put({ ...w, state: data?.kind === "count" || data?.kind === "fields" ? "conflict" : "refused", error: r.body.error, conflict: data });
       }
       setOnline(true); setSince(null);
@@ -210,6 +211,8 @@ function Provider({ first, failed, children }: { first: Seen<"shell">; failed: {
     window.addEventListener("online", up); window.addEventListener("offline", lost);
     return () => { window.removeEventListener("online", up); window.removeEventListener("offline", lost); };
   }, [flush, lost, me, reload, save]);
+  const locked = refs.billing.state === "locked";
+  useEffect(() => { if (!locked) void flush(); }, [locked, flush]);
   // While offline, look for the connection again every 30 seconds.
   useEffect(() => { if (online) return; const t = setInterval(() => navigator.onLine && void flush(), 30000); return () => clearInterval(t); }, [online, flush]);
   // Without the live line, for instance behind a proxy that does not let it through, the page looks for changes itself.
@@ -245,7 +248,7 @@ function Provider({ first, failed, children }: { first: Seen<"shell">; failed: {
         }
         if (status === 401) window.location.assign("/sign-in");
         // Someone else got there first, so the page is behind.
-        if (status === 409 || status === 404) void refresh();
+        if (status === 409 || status === 404 || status === 402) void refresh();
         return { ok: false, error: body.error ?? "Something went wrong", status, data: body.data };
       } catch {
         lost();

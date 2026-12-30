@@ -5,6 +5,7 @@ import { can } from "@/lib/roles";
 import { today } from "@/lib/clock";
 import { dueState } from "@/lib/calc";
 import { addDays } from "@/lib/dates";
+import { standingOf } from "@/billing/state";
 import { decisions, type Decision } from "./decisions";
 import { getAgo, getAgoServices, getAgoUses, getBackloads, getContractors, getDeliveries, getRentals, getStock, getTanks } from "./tables";
 
@@ -15,18 +16,20 @@ export async function loadShell(s: Session) {
   const id = s.company.id;
   const db = await getDb();
   const money = can(s.user.role, "Service charges", "View");
-  const [rentals, contractors, stock, tanks, deliveries, backloads, ago, services, uses, people, needs, tasks, schedules, notices] = await Promise.all([
+  const [rentals, contractors, stock, tanks, deliveries, backloads, ago, services, uses, people, needs, tasks, schedules, notices, billing] = await Promise.all([
     getRentals(id), getContractors(id), getStock(id), getTanks(id), getDeliveries(id), getBackloads(id), getAgo(id, s.company.agoMinimum), getAgoServices(id), getAgoUses(id),
     db.users.find({ companyId: id, status: "active" }, { sort: { id: 1 } }),
     decisions(s), db.tasks.find({ companyId: id }),
     db.reportSchedules.find({ companyId: id }, { sort: { id: 1 } }),
     db.notices.find({ companyId: { $in: [null, id] }, endedAt: null }, { sort: { id: -1 }, limit: 20 }),
+    standingOf(db, id),
   ]);
   const on = today();
   const alerts = needs.filter((d) => d.alert);
   return {
     notices: notices.filter((n) => !n.until || n.until > new Date()).slice(0, 3).map(({ id, text, tone }) => ({ id, text, tone })),
     today: on,
+    billing: { state: billing.state, until: billing.until, lockOn: billing.lockOn, renews: !!billing.own?.card },
     user: s.user,
     company: { name: s.company.name, field: s.company.field, fxRate: s.company.fxRate, agoMinimum: s.company.agoMinimum, warnDays: s.company.warnDays, currencies: s.company.currencies },
     sites: s.sites, people: people.map(({ id, name, email, role, siteId }) => ({ id, name, email, role, siteId })),
@@ -56,7 +59,7 @@ export async function loadShell(s: Session) {
     can: {
       rentals: can(s.user.role, "Rentals", "Edit"), money: can(s.user.role, "Service charges", "Edit"), seeMoney: money,
       inventory: can(s.user.role, "Inventory", "Edit"), ago: can(s.user.role, "AGO tracker", "Edit"), backload: can(s.user.role, "Backload", "Edit"),
-      sign: can(s.user.role, "Backload", "Sign"), seeBackload: can(s.user.role, "Backload", "View"), people: can(s.user.role, "People and roles", "Full"),
+      sign: can(s.user.role, "Backload", "Sign"), seeBackload: can(s.user.role, "Backload", "View"), people: can(s.user.role, "People and roles", "Full"), pay: can(s.user.role, "Loadline billing", "Full"),
       schedule: s.user.role !== "Viewer" && s.user.role !== "Field",
     },
   };

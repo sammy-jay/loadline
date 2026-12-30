@@ -39,3 +39,9 @@
   .own-live { flex-direction: column; align-items: flex-end; gap: 6px; } .own-why { display: none; } .own .rows .v1 .own-why { display: none; } .own-people .link { min-height: 40px; }
   .own-card { padding: 26px 20px; } .own-people .avatar { width: 34px; height: 34px; } .own .top-row { padding-right: 10px; }
 }
+
+/* Billing */
+.own-pay { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; padding: 2px 0 18px; } .own-pay > div:first-child { flex: 1; max-width: 380px; } .own-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.own-how { margin-top: 10px; } .own-how summary { color: var(--link); font-weight: 500; cursor: pointer; } .own-how ol { display: grid; gap: 12px; margin: 12px 0 0; padding-left: 18px; list-style: decimal; } .own-how li { padding-left: 2px; overflow-wrap: anywhere; }
+.own-copy { display: flex; align-items: center; gap: 6px; margin-top: 6px; } .own-copy .btn { flex: none; width: 34px; padding: 0; justify-content: center; } .own-copy code { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--head); font: 400 12px/1.45 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+@media screen and (max-width: 700px) { .own-pay { flex-direction: column; gap: 14px; padding: 2px 0 16px; } .own-pay > div:first-child { width: 100%; max-width: none; } .own-acts { justify-content: flex-start; } .own-acts .btn { height: 40px; } }

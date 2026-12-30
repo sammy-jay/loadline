@@ -59,6 +59,39 @@ What Loadline sends:
 
 Everyone picks their own alerts in Settings. Nobody gets one about records their role cannot see.
 
+### Payments
+
+Loadline costs one price a month for each company. It starts at ₦60,000, and you change it on the owner's Billing page. **Nobody is charged until you press Start charging there.** Before that everyone uses Loadline for free.
+
+Try it with test keys first, then switch to the live ones.
+
+**Paystack**, for naira cards, bank transfers and USSD:
+
+1. In the Paystack dashboard, open Settings, then API Keys & Webhooks. Copy the secret key into `PAYSTACK_SECRET_KEY`.
+2. On the same page, set the webhook URL to `https://your-address/api/hooks/paystack`.
+3. If Paystack shows a separate signing secret for the webhook, starting with `whsec_`, put it in `PAYSTACK_WEBHOOK_SECRET`. Otherwise leave that empty.
+
+**Stripe**, for cards from outside Nigeria:
+
+1. In the Stripe dashboard, open Developers, then API keys. A restricted key is safest. Give it write access to Checkout Sessions, PaymentIntents, Customers and PaymentMethods, and put it in `STRIPE_SECRET_KEY`.
+2. Under Webhooks, add `https://your-address/api/hooks/stripe` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `payment_intent.succeeded`, `charge.refunded` and `charge.dispute.created`.
+3. Copy the signing secret of that webhook into `STRIPE_WEBHOOK_SECRET`.
+
+A Stripe account needs a business in a country Stripe supports. With a dollar price filled in, Stripe charges dollars. Otherwise it charges naira.
+
+Restart Loadline, open Billing on the owner dashboard and check that each provider says Connected, or Test key. Webhooks need an address on the internet. Without them a payment still counts: the payer coming back confirms it, and Loadline looks for missed payments every few minutes.
+
+How it works:
+
+- A new company gets 14 free days. When they or a paid month end, the company can work for 7 more days. After that it can read and export everything but record nothing, until someone pays. Nothing is deleted. You set both numbers.
+- Super admins and Finance get an email three days before the end, at the end and when it becomes read-only.
+- A card renews by itself only if the payer ticked that. A refused card is tried four times over six days, with an email each time.
+- Card numbers are typed on the provider's page and never reach this server. A payment counts once, and only after the provider confirms the amount, the currency and the reference.
+- Paid by bank transfer or cash? Use Record a payment on the owner's Billing page.
+- Refunds are made in the Paystack or Stripe dashboard. Loadline marks them, but does not shorten the paid time. Use Change end date for that.
+
+If the server sleeps between visits, renewals need the `CRON_SECRET` call described below as well.
+
 ### Going live
 
 - `APP_URL` must start with `https://`. Secure cookies depend on it.
@@ -82,6 +115,7 @@ It prints a link that works once, within an hour. Open it and choose a password.
 | --- | --- |
 | Overview | How many companies and people there are, who is online, what needs you and how much Loadline is used |
 | Companies | Every client. Add one, pause its access, give it back, keep a private note or delete it |
+| Billing | The price, who has paid, who is late, every payment and how Paystack and Stripe are connected. Record a payment, give extra time or make a company free |
 | People | Everybody in every company. Send a password link, make a super admin, sign out everywhere, remove or restore |
 | Messages | What people wrote on the contact page |
 | Notices | A line at the top of the pages of one company or all of them |

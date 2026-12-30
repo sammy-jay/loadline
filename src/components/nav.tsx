@@ -39,7 +39,7 @@ export function Nav({ small: startSmall }: { small: boolean }) {
     ["Field", [...(see("Rentals") ? [["/rentals", "Rentals", "timer", counts.rentals || undefined] as Item] : []), ...(see("Inventory") ? [["/inventory", "Inventory", "box", counts.inventory || undefined] as Item] : []), ...(see("AGO tracker") ? [["/ago", "AGO tracker", "fuel"] as Item] : []), ...(see("Backload") ? [["/backload", "Backload", "ship", counts.backload || undefined] as Item] : [])]],
     ["Money", [...(see("Service charges") ? [["/service-charges", "Service charges", "receipt", counts.late || undefined] as Item] : []), ["/contractors", "Contractors", "building"]]],
     ["Records", [["/files", "Files", "folder"], ["/reports", "Reports", "chart"], ["/activity", "Activity log", "history"]]],
-    ["Company", [["/team", "Team", "team"], ["/settings", "Settings", "settings"]]],
+    ["Company", [["/team", "Team", "team"], ...(see("Loadline billing") ? [["/billing", "Billing", "card"] as Item] : []), ["/settings", "Settings", "settings"]]],
   ];
   const here = (href: string) => path === href || path.startsWith(href + "/") || (href === "/inventory" && path.startsWith("/import"));
   const stuck = waiting.filter((w) => w.state === "conflict").length;

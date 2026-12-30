@@ -10,6 +10,7 @@ import { AREAS } from "@/lib/areas";
 import { Explorer } from "./explorer";
 import { MoneyDemo } from "./money-demo";
 import { AgoMini, Counts, Crossing, Deck, LastWord, Signed, Start } from "./parts";
+import { PriceCard } from "./price";
 import { Questions } from "./questions";
 import { COMMON } from "./help/questions";
 import { PHONE_SHOTS, SHOTS } from "./shots";
@@ -74,7 +75,12 @@ export default function Landing() {
       <Link className="more-about" href="/security">Access and security<Icon name="right" size={18} /></Link>
     </section>
 
-    <section className="band"><div className="two asked">
+    <section className="band" id="price"><div className="two">
+      <div><h2>One price, however many people use it</h2><p className="lead">Invite the whole crew. The price is for the company, not for each person, and every page is in it. Pay by card, bank transfer or USSD from the Billing page.</p><Link className="more-about" href="/pricing">More about the price<Icon name="right" size={18} /></Link></div>
+      <PriceCard />
+    </div></section>
+
+    <section className="band sky"><div className="two asked">
       <div><h2>Questions people ask first</h2><Link className="more-about" href="/help">All help and questions<Icon name="right" size={18} /></Link></div>
       <Questions list={COMMON} />
     </div></section>

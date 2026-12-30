@@ -3,7 +3,7 @@
 const FILES = "files-1", PAGES = "pages";
 const CORE = ["/overview", "/calendar", "/rentals", "/inventory", "/ago", "/backload", "/contractors", "/files", "/activity", "/sync"];
 // Nothing of these is kept: the public pages, and above all the owner's dashboard.
-const PUBLIC = /^\/($|(sign-in|set-up|forgot|join|reset|product|security|help|contact|privacy|terms|owner)(\/|$))/;
+const PUBLIC = /^\/($|(sign-in|set-up|forgot|join|reset|product|pricing|billing|security|help|contact|privacy|terms|owner)(\/|$))/;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil((async () => {

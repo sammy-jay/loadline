@@ -13,6 +13,7 @@ import { canSeeActivity } from "./activity";
 import { decisions } from "./decisions";
 import { loadEvents } from "./events";
 import { seenBy } from "./session";
+import { working } from "@/billing/state";
 import { getAgo, getAgoServices, getAgoUses, getContractors, getRentals, getStock } from "./tables";
 
 /** The start of someone's day: the figures, what waits for them, the week ahead and what happened yesterday. Null when there is nothing to say yet. */
@@ -57,7 +58,7 @@ export async function morningLetter(s: Session): Promise<Pick<Mail, "subject" | 
 export async function sendSummaries() {
   const db = await getDb(), { date, time } = local(now()), weekend = ["Saturday", "Sunday"].includes(weekday(date)), minutes = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3);
   let sent = 0;
-  for (const { id } of await db.companies.find({ pausedAt: null })) {
+  for (const { id } of await working(db)) {
     const due = (await db.users.find({ companyId: id, status: "active", summaryOn: { $ne: date } })).filter((u: Row<"users">) => {
       const e = emailsOf(u), late = minutes(time) - minutes(e.at);
       return e.summary !== "off" && !(e.summary === "week" && weekend) && late >= 0 && late < 240;

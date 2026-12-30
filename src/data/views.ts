@@ -7,6 +7,9 @@ import { today } from "@/lib/clock";
 import { addDays, addMonths, dayOrToday, dm, local } from "@/lib/dates";
 import { firstWord, num } from "@/lib/format";
 import { mailbox } from "@/lib/mail";
+import { priceOf } from "@/lib/plan";
+import { connected, keyOf } from "@/billing/keys";
+import { standingOf } from "@/billing/state";
 import { lineOutcome } from "@/lib/outcome";
 import { listActivity, MOST } from "./activity-list";
 import { loadEvents } from "./events";
@@ -218,6 +221,20 @@ export const views = {
         use: co.currencies.map((c) => ({ currency: c, rentals: rentals.filter((r) => !r.returnedOn && r.currency === c).length, contractors: contractors.filter((x) => x.currency === c).length, owed: contractors.filter((x) => x.currency === c).reduce((n, x) => n + x.balance, 0) })),
         emails: emailsOf(s.user), connected: !!box,
         post: admin ? { from: box?.from ?? null, host: box?.host ?? null, recent: mails.map((m) => ({ id: m.id, to: m.to, subject: m.subject, status: m.status, error: m.error, at: m.at.toISOString() })) } : null,
+      };
+    },
+  }),
+  billing: view({
+    need: "Loadline billing",
+    async load(s) {
+      const db = await getDb(), id = s.company.id, [{ plan, own, state, until, lockOn }, rows] = await Promise.all([standingOf(db, id), db.charges.find({ companyId: id, status: { $in: ["paid", "refunded", "failed"] } }, { sort: { id: -1 }, limit: 100 })]);
+      const card = own?.card ?? null, works = !!card && keyOf(card.provider)?.live === card.live;
+      return {
+        state, until, lockOn, graceDays: plan.graceDays, trialDays: plan.trialDays, usual: { amount: plan.ngn, currency: "NGN" as const },
+        ways: connected().map((p) => ({ provider: p, test: !keyOf(p)!.live, ...priceOf(plan, p) })),
+        // Only its name leaves the server. The code we charge it with never does.
+        card: card && works ? { name: card.name, next: priceOf(plan, card.provider, until ?? undefined) } : null,
+        rows: rows.map((c) => ({ id: c.id, at: (c.paidAt ?? c.at).toISOString(), amount: c.amount, currency: c.currency, how: c.how, status: c.status, from: c.from, until: c.until, error: c.error, test: !c.live })),
       };
     },
   }),

@@ -1,10 +1,13 @@
 import { getDb, type DB, type Row } from "@/db";
 import type { TableName } from "@/db/schema";
+import { connected, setupOf } from "@/billing/keys";
+import { readPlan } from "@/billing/state";
 import { now, today } from "@/lib/clock";
 import { LETTER } from "@/lib/contact";
 import { addDays, dMonth, local, moment } from "@/lib/dates";
 import { plural } from "@/lib/format";
-import { mailbox } from "@/lib/mail";
+import { appUrl, mailbox } from "@/lib/mail";
+import { standing, type Standing } from "@/lib/plan";
 import type { Owner } from "./auth";
 
 /*
@@ -17,6 +20,8 @@ export type Client = {
   id: number; name: string; field: string; createdAt: Date; state: State; people: number; admins: number; online: number; lastAt: Date | null;
   /** Changes made by its people in the last 30 days. */
   changes: number; pausedWhy: string | null;
+  /** Whether it paid for Loadline, and until when. */
+  pay: Standing & { renews: boolean };
 };
 type Person = Pick<Row<"users">, "id" | "companyId" | "name" | "email" | "role" | "status" | "lastActiveAt" | "removedAt">;
 
@@ -30,20 +35,20 @@ const byPeople = (since: Date) => ({ at: { $gte: since }, who: { $nin: ["Loadlin
 
 async function clients(db: DB, all?: Person[], on?: Set<number>): Promise<Client[]> {
   const since = new Date(+now() - SPAN * DAY);
-  const [list, users, online, done] = await Promise.all([db.companies.find({}, { sort: { id: -1 } }), all ?? people(db), on ?? onlineNow(db), countBy(db, "activity", byPeople(since), "$companyId")]);
-  const made = new Map(done.map((x) => [x._id, x.n]));
+  const [plan, bills, list, users, online, done] = await Promise.all([readPlan(db), db.billing.find({}), db.companies.find({}, { sort: { id: -1 } }), all ?? people(db), on ?? onlineNow(db), countBy(db, "activity", byPeople(since), "$companyId")]);
+  const made = new Map(done.map((x) => [x._id, x.n])), bill = new Map(bills.map((b) => [b.id, b])), day = today();
   return list.map((c) => {
     const own = users.filter((u) => u.companyId === c.id && u.status !== "removed"), active = own.filter((u) => u.status === "active");
     const lastAt = own.reduce<Date | null>((t, u) => (u.lastActiveAt && (!t || u.lastActiveAt > t) ? u.lastActiveAt : t), null), idle = +now() - +(lastAt ?? c.createdAt);
     const state: State = c.pausedAt ? "paused" : !active.length ? "invited" : idle > QUIET * DAY ? "quiet" : +now() - +c.createdAt < NEW * DAY ? "new" : "active";
-    return { id: c.id, name: c.name, field: c.field, createdAt: c.createdAt, state, people: own.length, admins: active.filter((u) => u.role === "Super admin").length, online: active.filter((u) => online.has(u.id)).length, lastAt, changes: made.get(c.id) ?? 0, pausedWhy: c.pausedWhy };
+    return { id: c.id, name: c.name, field: c.field, createdAt: c.createdAt, state, people: own.length, admins: active.filter((u) => u.role === "Super admin").length, online: active.filter((u) => online.has(u.id)).length, lastAt, changes: made.get(c.id) ?? 0, pausedWhy: c.pausedWhy, pay: { ...standing(plan, bill.get(c.id) ?? null, day), renews: !!bill.get(c.id)?.card } };
   });
 }
 const letters = async (db: DB) => (await db.messages.find({ companyId: null }, { sort: { at: -1 }, limit: 500, without: ["html", "attachments"] })).filter((m) => m.subject.startsWith(LETTER) && m.replyTo);
 /** Emails that are really emails. Messages from the contact page have their own page. */
 const mails = async (db: DB, limit: number) => (await db.messages.find({}, { sort: { at: -1 }, limit, without: ["html", "attachments", "body"] })).filter((m) => !(m.companyId === null && m.subject.startsWith(LETTER)));
 
-type Need = { key: string; tone: "red" | "yellow" | "blue"; icon: "alert" | "mail" | "message" | "building" | "team" | "timer"; title: string; sub: string; href: string; go: string };
+type Need = { key: string; tone: "red" | "yellow" | "blue"; icon: "alert" | "card" | "mail" | "message" | "building" | "team" | "timer"; title: string; sub: string; href: string; go: string };
 type View = (o: Owner, q: Record<string, string>) => Promise<unknown>;
 const view = <F extends View>(f: F) => f;
 
@@ -55,7 +60,8 @@ export const views = {
   overview: view(async () => {
     const db = await getDb(), on = today(), first = addDays(on, 1 - SPAN), week = new Date(+now() - 7 * DAY);
     const [users, online] = await Promise.all([people(db), onlineNow(db)]);
-    const [list, days, open, failed, beat, log] = await Promise.all([
+    const [plan, odd, list, days, open, failed, beat, log] = await Promise.all([
+      readPlan(db), Promise.all([db.charges.find({ disputed: true, at: { $gt: new Date(+now() - 90 * DAY) } }, { sort: { id: -1 }, limit: 10 }), db.charges.find({ kind: "checkout", status: "failed", at: { $gt: new Date(+now() - 14 * DAY) } }, { sort: { id: -1 }, limit: 10 })]).then((x) => x.flat()),
       clients(db, users, online),
       countBy(db, "activity", byPeople(moment(first)), { $dateToString: { date: "$at", format: "%Y-%m-%d", timezone: "+01:00" } }),
       letters(db), db.messages.count({ status: "failed", at: { $gt: week } }), db.jobs.one({ id: "beat" }), db.ownerLog.find({}, { sort: { at: -1, id: -1 }, limit: 6 }),
@@ -66,7 +72,11 @@ export const views = {
     if (failed) needs.push({ key: "failed", tone: "red", icon: "mail", title: `${plural(failed, "email")} did not arrive`, sub: "In the last seven days", href: "/owner/emails?tab=failed", go: "Look" });
     // The clock moves on every minute while the server runs.
     if (!beat || Date.now() - +beat.until > 5 * 60000) needs.push({ key: "beat", tone: "red", icon: "timer", title: "Background work has stopped", sub: beat && +beat.until ? `Last run ${dMonth(local(beat.until).date)}, ${local(beat.until).time}. Alerts and reports wait for it.` : "Alerts and reports wait for it", href: "/owner/settings", go: "Open" });
+    if (plan.startedOn && !connected().length) needs.push({ key: "pay", tone: "red", icon: "card", title: "Companies cannot pay online", sub: "No payment provider is connected, but charging has started", href: "/owner/billing", go: "See how" });
+    if (plan.startedOn && connected().some((p) => !setupOf(p).live)) needs.push({ key: "test", tone: "red", icon: "card", title: "A test key is in use while you charge", sub: "Anyone can pay with a test card, and no money arrives", href: "/owner/billing", go: "Look" });
+    for (const x of odd) needs.push({ key: `charge:${x.id}`, tone: "red", icon: "card", title: x.disputed ? `${x.company} disputes a payment` : `A payment from ${x.company} was not counted`, sub: x.disputed ? "Answer it at the provider" : x.error ?? "It does not add up", href: "/owner/billing?tab=payments", go: "Look" });
     for (const c of list) {
+      if (c.state !== "paused" && (c.pay.state === "locked" || c.pay.state === "due")) needs.push({ key: `due:${c.id}`, tone: c.pay.state === "locked" ? "red" : "yellow", icon: "card", title: `${c.name} has not paid`, sub: c.pay.state === "locked" ? `Read-only since ${dMonth(c.pay.lockOn!)}` : `Read-only from ${dMonth(c.pay.lockOn!)}`, href: `/owner/companies/${c.id}`, go: "Open" });
       if (c.state === "paused") continue;
       const age = Math.floor((+now() - +c.createdAt) / DAY), at = { href: `/owner/companies/${c.id}`, go: "Open" };
       if (c.state !== "invited" && !c.admins) needs.push({ key: `admin:${c.id}`, tone: "red", icon: "team", title: `${c.name} has no super admin`, sub: "Nobody there can invite people or change settings", ...at });
@@ -82,17 +92,29 @@ export const views = {
       newest: list.slice(0, 5), log,
     };
   }),
+  billing: view(async () => {
+    const db = await getDb(), month = moment(today().slice(0, 8) + "01"), [plan, list, rows, sums] = await Promise.all([readPlan(db), clients(db), db.charges.find({ status: { $in: ["paid", "refunded", "failed"] } }, { sort: { id: -1 }, limit: 300 }),
+      // Test payments are not income.
+      db.raw.collection("charges").aggregate<{ _id: string; got: number }>([{ $match: { live: true, status: { $in: ["paid", "refunded"] }, paidAt: { $gte: month } } }, { $group: { _id: "$currency", got: { $sum: { $subtract: ["$amount", "$refunded"] } } } }]).toArray()]);
+    const got = (c: string) => sums.find((x) => x._id === c)?.got ?? 0;
+    return {
+      plan: { ngn: plan.ngn, usd: plan.usd, trialDays: plan.trialDays, graceDays: plan.graceDays, startedOn: plan.startedOn }, month: { ngn: got("NGN"), usd: got("USD") },
+      setups: [{ ...setupOf("paystack"), hook: `${appUrl()}/api/hooks/paystack` }, { ...setupOf("stripe"), hook: `${appUrl()}/api/hooks/stripe` }], mailbox: !!mailbox(),
+      rows: list.map(({ id, name, people, state, pay }) => ({ id, name, people, paused: state === "paused", pay })), payments: rows.map(payment),
+    };
+  }),
   companies: view(async () => ({ rows: await clients(await getDb()) })),
   company: view(async (_, q) => {
     const db = await getDb(), id = Number(q.id), c = Number.isInteger(id) && id > 0 ? (await clients(db)).find((x) => x.id === id) : undefined;
     if (!c) return null;
     const tables = [["Rentals", "rentals"], ["Materials", "stock"], ["Days of AGO", "agoDays"], ["Backloads", "backloads"], ["Contractors", "contractors"], ["Invoices", "invoices"], ["Files", "files"], ["Imports", "imports"]] as const;
-    const [users, on, sites, note, log, sizes, week, ...counts] = await Promise.all([
+    const [paid, plan, bill, users, on, sites, note, log, sizes, week, ...counts] = await Promise.all([
+      db.charges.find({ companyId: id, status: { $in: ["paid", "refunded", "failed"] } }, { sort: { id: -1 }, limit: 6 }), readPlan(db), db.billing.one({ id }),
       db.users.find({ companyId: id }, { sort: { id: 1 }, without: ["passwordHash", "readAlerts", "emails"] }), onlineNow(db), db.sites.find({ companyId: id }, { sort: { id: 1 } }), db.clientNotes.one({ id }), db.ownerLog.find({ companyId: id }, { sort: { at: -1, id: -1 }, limit: 12 }),
       db.raw.collection("uploads.files").aggregate<{ n: number }>([{ $match: { filename: { $regex: `^${id}/` } } }, { $group: { _id: null, n: { $sum: "$length" } } }]).toArray(),
       db.activity.count({ companyId: id, ...byPeople(new Date(+now() - 7 * DAY)) }), ...tables.map(([, t]) => db[t as "rentals"].count({ companyId: id })),
     ]);
-    return { c, week, people: users.map((u) => pick(u, on)), sites: sites.map((s) => ({ id: s.id, name: s.name, kind: s.kind })), note: { text: note?.note ?? "", by: note?.note ? note.by : null, at: note?.note ? note.at : null }, log, bytes: sizes[0]?.n ?? 0, use: tables.map(([label], n) => ({ label, n: counts[n] })) };
+    return { c, bill: { card: bill?.card?.name ?? null, price: { ngn: plan.ngn, usd: plan.usd }, trialDays: plan.trialDays, payments: paid.map(payment) }, week, people: users.map((u) => pick(u, on)), sites: sites.map((s) => ({ id: s.id, name: s.name, kind: s.kind })), note: { text: note?.note ?? "", by: note?.note ? note.by : null, at: note?.note ? note.at : null }, log, bytes: sizes[0]?.n ?? 0, use: tables.map(([label], n) => ({ label, n: counts[n] })) };
   }),
   people: view(async () => {
     const db = await getDb(), [users, on, list] = await Promise.all([people(db), onlineNow(db), db.companies.find({})]), of = new Map(list.map((c) => [c.id, c]));
@@ -127,12 +149,16 @@ export const views = {
     };
   }),
 };
+/** A payment to Loadline. Never the provider's codes. */
+const payment = (c: Row<"charges">) => ({ id: c.id, companyId: c.companyId, company: c.company, at: c.paidAt ?? c.at, amount: c.amount, currency: c.currency, months: c.months, how: c.how, provider: c.provider, kind: c.kind, live: c.live, status: c.status, refunded: c.refunded, disputed: c.disputed, error: c.error, note: c.note, by: c.by, reference: c.reference, from: c.from, until: c.until });
 const pick = (u: Person, on: Set<number>) => ({ id: u.id, name: u.name, email: u.email, role: u.role, status: u.status, lastActiveAt: u.lastActiveAt, online: u.status === "active" && on.has(u.id) });
 /** A client's own subjects can hold names and amounts, so only the kind of email is shown. */
 function kindOf(subject: string) {
   const s = subject.toLowerCase();
   if (s.includes("password")) return "Password link";
   if (/invited you|your loadline account/.test(s)) return "Invitation";
+  if (s.startsWith("receipt: loadline")) return "Receipt for Loadline";
+  if (/^(loadline renews|loadline for .* (ends on|needs a payment|is read-only)|we could not renew loadline|the price of loadline|loadline will cost)/.test(s)) return "About paying for Loadline";
   if (/waiting,/.test(s) || /^(mon|tues|wednes|thurs|fri|satur|sun)day:/.test(s)) return "Morning summary";
   if (s.startsWith("a notice about")) return "Notice";
   if (/things to look at/.test(s)) return "Alerts";

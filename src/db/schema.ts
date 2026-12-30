@@ -124,6 +124,36 @@ export type OwnerLink = { id: string; ownerId: number | null; name: string; emai
 export type OwnerLogRow = { id: number; at: Date; ownerId: number; who: string; title: string; sub: string; companyId: number | null };
 /** A line shown at the top of every page, to one company or to all of them. */
 export type Notice = { id: number; text: string; tone: "blue" | "yellow" | "red"; companyId: number | null; at: Date; by: string; until: Date | null; endedAt: Date | null };
+/** What Loadline costs, and when it starts to cost that. There is one, called "plan". */
+export type PlanRow = {
+  id: string; /** For one company, for one month. */ ngn: number; /** Charged through Stripe instead of naira, when filled in. */ usd: number | null;
+  trialDays: number; /** Days a company can still work after what it paid for has ended. */ graceDays: number;
+  /** Nobody pays anything before this day. */
+  startedOn: string | null;
+  /** The price before the last change. Renewals keep the lower of the two for a week, so nobody is charged more without warning. */
+  oldNgn: number | null; oldUsd: number | null; changedOn: string | null;
+};
+export type Provider = "paystack" | "stripe";
+/** A card a company agreed to be charged on again. The code only works together with our own secret key. The number itself never comes here. */
+export type Card = { provider: Provider; live: boolean; code: string; customer: string | null; email: string; name: string };
+/** How a company pays for Loadline, with the company's id. */
+export type Billing = {
+  id: number; trialEndsOn: string | null; /** The last day that is paid for. */ paidUntil: string | null; /** The day of the month a new month starts on. */ day: number | null;
+  /** This company never pays. */
+  free: boolean; card: Card | null; /** Reminders that went out for the current end. */ told: string[];
+};
+/** One payment to Loadline, or a try at one. It stays when the company goes, because the money did change hands. */
+export type Charge = {
+  id: number; companyId: number; company: string; /** What the provider knows it by. */ reference: string; /** Makes sure the same renewal is never started twice. */ key: string;
+  provider: Provider | "manual"; kind: "checkout" | "renewal" | "manual"; live: boolean; amount: number; currency: Currency; months: number; /** The payer agreed to monthly renewal. */ auto: boolean;
+  /** lapsed: a payment page nobody finished. failed: a card that was turned down, or a payment that does not add up. */
+  status: "open" | "paid" | "failed" | "lapsed" | "refunded"; at: Date; by: string; email: string; paidAt: Date | null; how: string | null; error: string | null;
+  /** What it paid for. */
+  from: string | null; until: string | null;
+  /** The provider's own numbers of the payment page, the payment and, for a renewal, the customer. */
+  pageId: string | null; paymentId: string | null; customer: string | null;
+  looks: number; lookAt: Date | null; refunded: number; refunds: string[]; disputed: boolean; note: string | null;
+};
 /** What owners wrote down about a company, with the company's id. The company never sees it. */
 export type ClientNote = { id: number; note: string; by: string; at: Date };
 
@@ -169,6 +199,9 @@ export const tables = {
   ownerLinks: table<OwnerLink>()({ ownerId: null, name: "", email: "", usedAt: null }, [{ on: { expiresAt: 1 }, expires: 30 * DAY }]),
   ownerLog: table<OwnerLogRow>()({ sub: "", companyId: null }, [{ on: { at: -1 } }, company({ at: -1 })]),
   notices: table<Notice>()({ companyId: null, until: null, endedAt: null }, [company()]),
+  plan: table<PlanRow>()({ ngn: 6000000, usd: null, trialDays: 14, graceDays: 7, startedOn: null, oldNgn: null, oldUsd: null, changedOn: null }),
+  billing: table<Billing>()({ trialEndsOn: null, paidUntil: null, day: null, free: false, card: null, told: [] }),
+  charges: table<Charge>()({ live: true, months: 1, auto: false, status: "open", email: "", paidAt: null, how: null, error: null, from: null, until: null, pageId: null, paymentId: null, customer: null, looks: 0, lookAt: null, refunded: 0, refunds: [], disputed: false, note: null }, [{ on: { key: 1 }, unique: true }, { on: { reference: 1 }, unique: true }, company({ at: -1 }), { on: { status: 1, lookAt: 1 } }, { on: { paymentId: 1 } }]),
   clientNotes: table<ClientNote>()({ note: "" }),
 };
 export type Tables = typeof tables;

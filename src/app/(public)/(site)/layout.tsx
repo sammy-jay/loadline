@@ -19,7 +19,7 @@ export default async function SiteLayout({ children }: { children: ReactNode }) 
         <div className="foot-in">
           <div className="foot-say"><Link href="/" className="door-brand"><Mark size={20} />Loadline</Link><p>Rentals, stock, AGO, backload and contractor bills for oil fields, in one place.</p></div>
           <nav aria-label="Footer">
-            {col("Product", AREAS.map((a) => [`/product/${a.slug}`, a.name]))}
+            {col("Product", [...AREAS.map((a): [string, string] => [`/product/${a.slug}`, a.name]), ["/pricing", "Pricing"]])}
             {col("Help", [["/help", "Help and questions"], ["/security", "Access and security"], ["/contact", "Contact"]])}
             {col("Account", inside ? [["/overview", "Open Loadline"]] : [["/set-up", "Set up your company"], ["/sign-in", "Sign in"], ["/forgot", "Forgot password"]])}
             {col("Legal", [["/privacy", "Privacy"], ["/terms", "Terms of use"]])}

@@ -8,6 +8,7 @@ import { local } from "@/lib/dates";
 import { post, type Mail } from "@/lib/mail";
 import { same, type Clash } from "@/lib/same";
 import type { AlertKind } from "@/lib/alert-kinds";
+import { isLocked, LOCKED } from "@/billing/state";
 
 export type Tx = DB;
 /** Stops a change and tells the person why. */
@@ -46,6 +47,10 @@ export type Actions = Record<string, Def<z.ZodType>>;
 /** `was`: what each field held when the person started. `take`: fields where they chose the other person's value. */
 export type PerformOpts = { clientId?: string; madeAt?: string; was?: Record<string, unknown>; take?: string[] };
 
+/** What always works, also at a company that did not pay: taking access away, and what someone sets for themselves. */
+const ALWAYS = new Set(["team.remove", "alerts.read", "emails.save"]);
+export async function mustBePaid(db: DB, companyId: number) { if (await isLocked(db, companyId)) throw new Refuse(LOCKED, 402); }
+
 const lines = new Map<number, Promise<unknown>>();
 /** Changes of one company go through one at a time, so nobody works with numbers that are being changed. */
 function inLine<T>(companyId: number, run: () => Promise<T>): Promise<T> {
@@ -69,6 +74,7 @@ export async function perform(all: Actions, s: Session, name: string, payload: u
   const clock = now(), made = opts.madeAt ? new Date(opts.madeAt) : clock;
   const at = Number.isNaN(made.getTime()) || made > clock ? clock : made;
   const companyId = s.company.id, db = await getDb();
+  if (!ALWAYS.has(name)) await mustBePaid(db, companyId);
   return inLine(companyId, () => db.transaction(async (tx) => {
     const rev = await touch(tx, companyId, { by: s.user.id, who: s.user.name });
     const key = opts.clientId ? `${companyId}:${opts.clientId}` : null;

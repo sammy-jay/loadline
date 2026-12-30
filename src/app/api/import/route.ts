@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { withSession } from "@/lib/http";
 import { getDb } from "@/db";
 import type { ImportKind } from "@/db/schema";
-import { Refuse } from "@/actions/engine";
+import { mustBePaid, Refuse } from "@/actions/engine";
 import { canImport } from "@/actions/import";
 import { FIELDS, KINDS, matchColumns } from "@/lib/import";
 import { readSheet, Unreadable } from "@/lib/read-sheet";
@@ -12,6 +12,7 @@ import { now } from "@/lib/clock";
 const MOST = 10 * 1024 * 1024;
 export const POST = (req: Request) => withSession(req, async (s) => {
   if (Number(req.headers.get("content-length") ?? 0) > MOST + 1e5) throw new Refuse("Import files can be up to 10 MB", 413);
+  await mustBePaid(await getDb(), s.company.id);
   const form = await req.formData(), file = form.get("file"), kind = String(form.get("kind")) as ImportKind;
   if (!Object.hasOwn(KINDS, kind)) throw new Refuse("Pick what is in the file");
   if (!canImport(s.user.role, kind)) throw new Refuse(`Your role cannot import ${KINDS[kind].many}`, 403);

@@ -10,6 +10,7 @@ import { appUrl, post, type Mail } from "@/lib/mail";
 import { once } from "@/lib/once";
 import { getAgo, getBackloads, getContractors, getDeliveries, getFiles, getRentals, getStock, papersToChase } from "./tables";
 import { seenBy } from "./session";
+import { working } from "@/billing/state";
 
 type State = Pick<Alert, "key" | "kind" | "title" | "sub" | "href" | "tone" | "siteId"> & { /** It is true because a day has come, not because someone changed something. */ dated?: true };
 const DAY = 86400000, MORNING = "06:00", MOST = 12;
@@ -116,7 +117,7 @@ const gather = () => (process.env.NODE_ENV === "test" ? 0 : 45000);
 export async function sendAlerts() {
   const db = await getDb();
   let sent = 0;
-  for (const { id } of await db.companies.find({ pausedAt: null })) {
+  for (const { id } of await working(db)) {
     try {
       await once(async () => {
         const pulse = await db.pulse.one({ id }), rev = pulse?.rev ?? 0, clock = new Date();

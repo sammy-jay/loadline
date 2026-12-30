@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon, Mark } from "@/components/icons";
 import { AREAS } from "@/lib/areas";
 
-const REST: [string, string][] = [["/security", "Access and security"], ["/help", "Help"], ["/contact", "Contact"]];
+const REST: [string, string][] = [["/pricing", "Pricing"], ["/security", "Access and security"], ["/help", "Help"], ["/contact", "Contact"]];
 
 export function SiteHeader({ inside }: { inside: boolean }) {
   const path = usePathname();
