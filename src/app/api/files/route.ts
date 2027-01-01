@@ -4,9 +4,10 @@ import { action, mustBePaid, perform, Refuse, z, type Actions } from "@/actions/
 import { dropKept, ending, keep, looksRight, MAX_BYTES, TYPES } from "@/lib/storage";
 import { can } from "@/lib/roles";
 import { getDb } from "@/db";
+import { allow } from "@/lib/limits";
 
 const meta = z.object({
-  type: z.enum(["Waybill", "Photo", "Certificate", "Invoice"]), entity: z.enum(["stock", "rental", "contractor", "backload", "ago", "invoice"]), entityId: z.number().int().positive(),
+  type: z.enum(["Waybill", "Photo", "Certificate", "Invoice", "Contract"]), entity: z.enum(["stock", "rental", "contractor", "backload", "ago", "invoice", "equipment", "ticket", "quote"]), entityId: z.number().int().positive(),
   expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(), visibility: z.enum(["everyone", "money"]).default("everyone"),
   /** Replaces a file already there, or fills in one we were waiting for. */
   replaces: z.number().int().positive().nullish(), waybill: z.string().max(60).nullish(),
@@ -16,6 +17,7 @@ export const POST = (req: Request) => withSession(req, async (s) => {
   if (s.user.role === "Viewer") throw new Refuse("Your role cannot upload files", 403);
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES + 1e6) throw new Refuse("Files can be up to 25 MB", 413);
   await mustBePaid(await getDb(), s.company.id);
+  await allow(await getDb(), `upload:${s.user.id}`, 200, 60);
   const form = await req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) throw new Refuse("Pick a file");
@@ -40,8 +42,11 @@ export const POST = (req: Request) => withSession(req, async (s) => {
         if (i.entity === "invoice") { const x = await db.invoices.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub, contractorId] = [`${x.period} charges`, (await con(x.contractorId))?.name ?? "", x.contractorId]; }
         if (i.entity === "backload") { const x = await db.backloads.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub] = [`Backload ${x.number}`, x.vessel]; }
         if (i.entity === "ago") { const x = await db.tanks.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub] = ["AGO dip", x.name]; }
+        if (i.entity === "equipment") { const x = await db.equipment.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub] = [x.name, x.code]; }
+        if (i.entity === "ticket") { const x = await db.tickets.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub, contractorId] = [`Job ticket ${x.number}`, (await con(x.contractorId))?.name ?? "", x.contractorId]; }
+        if (i.entity === "quote") { const x = await db.quotes.one({ id: i.entityId, companyId: c.companyId }); if (x) [label, sub, contractorId] = [`Quote ${x.number}`, (await con(x.contractorId))?.name ?? "", x.contractorId]; }
         if (!label) throw new Refuse("Pick the record this file belongs to");
-        if (i.entity === "invoice" && !can(s.user.role, "Service charges", "View")) throw new Refuse("Your role cannot see invoices", 403);
+        if ((i.entity === "invoice" || i.entity === "quote") && !can(s.user.role, "Service charges", "View")) throw new Refuse(`Your role cannot see ${i.entity}s`, 403);
 
         const row = { name, type: i.type, bytes: file.size, mime: TYPES[ending(name)], storageKey, missing: false, belongsLabel: label, belongsSub: sub, entity: i.entity, entityId: i.entityId, contractorId, addedBy: s.user.name, addedOn: c.on, expiresOn: i.expiresOn ?? null, visibility: i.visibility };
         let old = i.replaces ? await db.files.one({ id: i.replaces, companyId: c.companyId }) : null;

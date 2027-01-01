@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -30,7 +31,7 @@ export function Done({ im }: { im: Im }) {
     <Top title={im.undone ? "Import undone" : "Import finished"} sub={`${im.filename}, by ${im.by}, ${at}`}><LinkBtn href={`/import?kind=${im.kind}`}>Import another file</LinkBtn></Top>
     <ImportSteps at={5} />
     {im.undone ? <section className="strip grey" style={{ padding: "16px 28px" }}><p><b>This import was undone.</b> The {k.many} are as they were before it.</p><LinkBtn href={k.home}>Open {k.title.toLowerCase()}</LinkBtn></section> : <>
-      <section className="strip green" style={{ padding: "16px 28px", gap: 14 }}><span className="big-tick"><Icon name="check" size={18} /></span><div style={{ flex: "1 1 320px", color: "var(--ink)" }}><div className="b" style={{ fontSize: 14, lineHeight: 1.15 }}>{num(all)} {all === 1 ? `${k.one} is` : `${k.many} are`} in Loadline</div><div>{said}. You can search all of them now.</div></div><LinkBtn href={k.home}>Open {k.title.toLowerCase()}</LinkBtn></section>
+      <section className="strip green" style={{ padding: "16px 28px", gap: 14 }}><span className="big-tick"><Icon name="check" size={18} /></span><div style={{ flex: "1 1 320px", color: "var(--ink)" }}><div className="b" style={{ fontSize: 14, lineHeight: 1.15 }}>{num(all)} {all === 1 ? `${k.one} is` : `${k.many} are`} in {APP_NAME}</div><div>{said}. You can search all of them now.</div></div><LinkBtn href={k.home}>Open {k.title.toLowerCase()}</LinkBtn></section>
       <div className="split"><div className="main">
         {im.left > 0 && <section className="strip"><I name="alert" tone="dark-yellow" /><p><b>{plural(im.left, "row")} {im.left === 1 ? "was" : "were"} left out.</b> {im.left === 1 ? "It still needs" : "They still need"} a fix.</p><LinkBtn href={`/import/${im.id}/check`}>Fix {im.left === 1 ? "it" : "them"} now</LinkBtn><a className="btn" href={`/api/import/${im.id}/rows`}>Download rows</a></section>}
         <section className="sec-table"><Head title="What was brought in" /><div className="scroll"><table className="tbl end fits rows" style={{ "--h": "56px" } as never}>

@@ -25,7 +25,7 @@ type NoteTone = "good" | "wait" | "bad";
 type Done<T> = { ok: true; result: T; queued?: boolean; mail?: "kept" | "waiting"; /** Resolves once the page shows the change. */ fresh: Promise<void> } | { ok: false; error: string; status: number; data?: unknown };
 type Live = {
   refs: Refs; clock(): Date; online: boolean; since: string | null; savedAt: string | null; waiting: Waiting[];
-  /** Everyone else who has Loadline open, and those with the same form open. */
+  /** Everyone else who has the app open, and those with the same form open. */
   others: Someone[]; together: Someone[];
   /** The newest change this tab knows about. */
   rev(): number;
@@ -88,11 +88,18 @@ export function useView<K extends ViewName>(name: K, q: Ask, first: Seen<K>) {
   return { seen: data.rev >= first.rev ? data : first, error, key };
 }
 
+/** The records of another page, for a pop-up that needs them. Nothing until they are read. */
+export function usePart<K extends ViewName>(name: K, q: Ask = {}) {
+  const text = JSON.stringify(q);
+  const { data } = useQuery<Seen<K>, NotRead>({ queryKey: ["view", name, text], queryFn: ({ signal }) => read(name, q, signal) });
+  return data?.data;
+}
+
 export function LiveProvider({ first, children }: { first: Seen<"shell">; children: ReactNode }) {
   const failed = useRef<(e: NotRead) => void>(() => {});
   const [client] = useState(() => new QueryClient({
     queryCache: new QueryCache({ onError: (e) => failed.current(e as NotRead) }),
-    // Loadline says when something changed, so nothing goes stale by itself.
+    // The app says when something changed, so nothing goes stale by itself.
     defaultOptions: { queries: { staleTime: Infinity, gcTime: 600000, networkMode: "always", refetchOnWindowFocus: false, refetchOnReconnect: false, retry: (n, e) => ((e as NotRead).status ?? 500) >= 500 && n < 2, retryDelay: 800 } },
   }));
   return <QueryClientProvider client={client}><Provider first={first} failed={failed}>{children}</Provider></QueryClientProvider>;

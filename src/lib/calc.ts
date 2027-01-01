@@ -1,4 +1,4 @@
-import { addDays, addMonths, daysBetween, monthStart } from "./dates";
+import { addDays, addMonths, daysBetween, dm, monthStart } from "./dates";
 
 /** Both the first and the last day are charged. */
 export const daysOnHire = (startOn: string, lastDay: string) => Math.max(0, daysBetween(startOn, lastDay) + 1);
@@ -7,11 +7,15 @@ export type RentalState =
   | { key: "returned"; label: "Returned"; tone: "grey"; over: 0; left: 0 }
   | { key: "late"; label: string; tone: "red"; over: number; left: 0 }
   | { key: "ending"; label: string; tone: "yellow"; over: 0; left: number }
-  | { key: "hire"; label: "On hire"; tone: "green"; over: 0; left: number };
+  | { key: "hire"; label: "On hire"; tone: "green"; over: 0; left: number }
+  | { key: "planned"; label: string; tone: "blue"; over: 0; left: number }
+  | { key: "cancelled"; label: "Cancelled"; tone: "grey"; over: 0; left: 0 };
 
-export function rentalState(r: { startOn: string; endOn: string; returnedOn: string | null }, today: string, warnDays: number): RentalState {
+export function rentalState(r: { startOn: string; endOn: string; returnedOn: string | null; cancelledAt?: unknown }, today: string, warnDays: number): RentalState {
+  if (r.cancelledAt) return { key: "cancelled", label: "Cancelled", tone: "grey", over: 0, left: 0 };
   if (r.returnedOn) return { key: "returned", label: "Returned", tone: "grey", over: 0, left: 0 };
   const left = daysBetween(today, r.endOn);
+  if (r.startOn > today) return { key: "planned", label: `Starts ${dm(r.startOn)}`, tone: "blue", over: 0, left };
   if (left < 0) return { key: "late", label: `${-left} day${left === -1 ? "" : "s"} over`, tone: "red", over: -left, left: 0 };
   if (left <= warnDays) return { key: "ending", label: left === 0 ? "Ends today" : `${left} day${left === 1 ? "" : "s"} left`, tone: "yellow", over: 0, left };
   return { key: "hire", label: "On hire", tone: "green", over: 0, left };

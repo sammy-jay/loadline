@@ -1,6 +1,7 @@
+import { APP_NAME } from "@/lib/app";
 import { Icon } from "./icons";
 
-const STEPS = [["Choose file", "Excel or CSV"], ["Match columns", "Yours to Loadline"], ["Check rows", "Fix problems"], ["Done", "Records added"]];
+const STEPS = [["Choose file", "Excel or CSV"], ["Match columns", `Yours to ${APP_NAME}`], ["Check rows", "Fix problems"], ["Done", "Records added"]];
 export const ImportSteps = ({ at }: { at: 1 | 2 | 3 | 5 }) => (
   <section className="sec-table"><ol className="isteps">{STEPS.map(([name, about], n) => {
     const done = n + 1 < at, now = n + 1 === at;

@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
@@ -17,7 +18,7 @@ const INK = "#0c2437", MUTED = "#526778", LINE = "#dde7ef", BLUE = "#0277bd";
 async function board(title: string, author: string, width: number) {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
-  doc.setTitle(title); doc.setAuthor(author); doc.setCreator("Loadline"); doc.setLanguage("en");
+  doc.setTitle(title); doc.setAuthor(author); doc.setCreator(APP_NAME); doc.setLanguage("en");
   const load = (f: string) => readFile(path.join(process.cwd(), "assets", "fonts", f)).then((b) => doc.embedFont(b, { subset: true }));
   const fonts = {} as Record<Weight, { main: PDFFont; naira: PDFFont }>;
   for (const w of [400, 500, 600] as Weight[]) fonts[w] = { main: await load(FILES[w]), naira: await load(`Naira-${w}.ttf`) };
@@ -118,16 +119,56 @@ export async function reportPdf(r: Report): Promise<Uint8Array> {
 
 /** One page that says what was paid, by whom and for what. */
 export async function receiptPdf(c: { id: number; company: string; amount: number; currency: Currency; months: number; from: string | null; until: string | null; paidAt: Date | null; how: string | null; reference: string; live: boolean; refunded: number }): Promise<Uint8Array> {
-  const seller = process.env.LEGAL_NAME?.trim() || "Loadline", b = await board(`Receipt ${c.id}`, seller, SHEET.width), L = SHEET.pad, R = SHEET.width - SHEET.pad;
+  const seller = process.env.LEGAL_NAME?.trim() || APP_NAME, b = await board(`Receipt ${c.id}`, seller, SHEET.width), L = SHEET.pad, R = SHEET.width - SHEET.pad;
   b.sheet();
   b.text("Receipt", L, 52, { size: 22, weight: 600 }); b.text(seller, R, 52, { size: 13, weight: 600, right: true });
   b.box(L, 87, R - L, 3, BLUE);
   let y = 124;
   const line = (k: string, v: string) => { b.text(k, L, y, { color: MUTED }); b.text(v, L + 170, y, { weight: 500, room: R - L - 170 }); y += 28; b.box(L, y - 14, R - L, 1, LINE); };
   line("Receipt number", String(c.id)); line("Received from", c.company); if (c.paidAt) line("Paid on", dMonthYear(local(c.paidAt).date)); line("Paid with", c.how ?? "By hand"); line("Reference", c.reference);
-  line("For", `Loadline, ${plural(c.months, "month")}${c.from && c.until ? `, ${dMonthYear(c.from)} to ${dMonthYear(c.until)}` : ""}`);
+  line("For", `${APP_NAME}, ${plural(c.months, "month")}${c.from && c.until ? `, ${dMonthYear(c.from)} to ${dMonthYear(c.until)}` : ""}`);
   y += 14; b.text("Amount paid", L, y, { size: 13, weight: 600 }); b.text(money(c.amount, c.currency), R, y, { size: 20, weight: 600, right: true });
   if (c.refunded) { y += 28; b.text("Given back", L, y); b.text(money(c.refunded, c.currency), R, y, { weight: 500, right: true }); }
   if (!c.live) { y += 40; b.text("This was a test. No money was moved.", L, y, { weight: 600, color: "#b42318" }); }
+  return b.doc.save();
+}
+
+export type InvoicePaper = {
+  number: string; from: string; letterhead: { address?: string; taxNo?: string; bank?: string }; to: string; toAddress: string | null; contractNo: string; sentOn: string | null; dueOn: string; currency: Currency;
+  lines: { text: string; sub: string; amount: number }[]; net: number; taxes: { name: string; pct: number; amount: number }[]; credit: number; total: number; note: string | null; draft: boolean;
+};
+/** An invoice to a client, on as many pages as it needs. */
+export async function invoicePdf(v: InvoicePaper): Promise<Uint8Array> {
+  const b = await board(`Invoice ${v.number}`, v.from, SHEET.width), L = SHEET.pad, R = SHEET.width - SHEET.pad, W = R - L, END = SHEET.height - 70;
+  b.sheet();
+  b.text(v.draft ? "Draft invoice" : "Invoice", L, 52, { size: 22, weight: 600 }); b.text(v.from, R, 48, { size: 13, weight: 600, right: true });
+  let side = 66;
+  for (const l of [...(v.letterhead.address ? b.wrap(v.letterhead.address, 11, 400, 280) : []), ...(v.letterhead.taxNo ? [`Tax number ${v.letterhead.taxNo}`] : [])]) { b.text(l, R, side, { size: 11, color: MUTED, right: true }); side += 15; }
+  let y = Math.max(96, side + 6);
+  b.box(L, y, W, 3, BLUE); y += 28;
+  b.text("To", L, y, { size: 11, color: MUTED }); b.text("Invoice number", L + W / 2, y, { size: 11, color: MUTED }); b.text("Due on", R, y, { size: 11, color: MUTED, right: true }); y += 18;
+  b.text(v.to, L, y, { weight: 600, room: W / 2 - 20 }); b.text(v.number, L + W / 2, y, { weight: 600 }); b.text(dMonthYear(v.dueOn), R, y, { weight: 600, right: true }); y += 16;
+  const under = v.toAddress ? b.wrap(v.toAddress, 11, 400, W / 2 - 20) : [];
+  under.forEach((l, n) => b.text(l, L, y + n * 15, { size: 11, color: MUTED }));
+  b.text([v.sentOn && `Sent on ${dMonthYear(v.sentOn)}`, v.contractNo && `contract ${v.contractNo}`].filter(Boolean).join(", "), L + W / 2, y, { size: 11, color: MUTED, room: W / 2 }); y += Math.max(1, under.length) * 15 + 18;
+  b.box(L, y, W, 1, LINE); y += 6;
+  const room = (need: number) => { if (y + need > END) { b.sheet(); y = 60; } };
+  for (const l of v.lines) {
+    const text = b.wrap(l.text, 12, 500, W - 150);
+    room(text.length * 16 + 26);
+    text.forEach((t, n) => b.text(t, L, y + 12 + n * 16, { weight: 500 }));
+    b.text(money(l.amount, v.currency), R, y + 12, { weight: 500, right: true });
+    y += text.length * 16 + 6;
+    if (l.sub) { b.text(l.sub, L, y + 6, { size: 11, color: MUTED }); y += 14; }
+    y += 8; b.box(L, y, W, 1, LINE); y += 4;
+  }
+  room(60 + v.taxes.length * 22);
+  y += 10;
+  const sum = (k: string, a: number, big?: boolean) => { b.text(k, R - 150, y, { right: true, size: big ? 13 : 12, weight: big ? 600 : 400 }); b.text(money(a, v.currency), R, y, { right: true, size: big ? 16 : 12, weight: big ? 600 : 500 }); y += big ? 30 : 22; };
+  if (v.taxes.length || v.credit) sum("Before tax", v.net);
+  for (const t of v.taxes) sum(`${t.name}, ${t.pct}%`, t.amount);
+  if (v.credit) sum("Taken off", -v.credit);
+  sum("Total", v.total, true);
+  for (const [k, s] of [["How to pay", v.letterhead.bank], ["Note", v.note]] as const) if (s) { const t = s.split("\n").flatMap((p) => b.wrap(p, 12, 400, W)); room(30 + t.length * 17); b.text(k, L, y, { weight: 600 }); y += 18; for (const l of t) { b.text(l, L, y); y += 17; } y += 10; }
   return b.doc.save();
 }

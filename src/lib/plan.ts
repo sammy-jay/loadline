@@ -1,7 +1,7 @@
 import type { Billing, Currency, PlanRow, Provider } from "@/db/schema";
 import { dMonthYear, addDays, addMonths, dayNumber, daysBetween, monthStart } from "./dates";
 
-/* The rules about what Loadline costs and until when a company may use it. No database here, so pages can use them too. */
+/* The rules about what the app costs and until when a company may use it. No database here, so pages can use them too. */
 export type PayState = "off" | "free" | "trial" | "paid" | "due" | "locked";
 export type Standing = {
   /** off: nobody pays yet. due: it has ended, but work goes on for a few days. locked: everything can be read, nothing changed. */

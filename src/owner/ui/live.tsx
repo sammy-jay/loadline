@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,7 +77,7 @@ function HandOver({ x, onClose }: { x: Handed; onClose(): void }) {
   return (
     <Pop title={`Send this link to ${x.name}`} sub={x.email} onClose={onClose} foot={<><button className="btn" onClick={onClose}>Close</button><button className="btn primary" onClick={() => void navigator.clipboard.writeText(x.link).then(() => setCopied(true), () => {})}><Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copied" : "Copy link"}</button></>}>
       <div className="body">
-        <p>{x.kind === "reset" ? "It lets them choose a new password, once, within an hour." : x.kind === "invite" ? "It lets them choose a password and join, once, within seven days." : "It makes them an owner of Loadline, once, within two days."}</p>
+        <p>{x.kind === "reset" ? "It lets them choose a new password, once, within an hour." : x.kind === "invite" ? "It lets them choose a password and join, once, within seven days." : `It makes them an owner of ${APP_NAME}, once, within two days.`}</p>
         <input className="input" readOnly value={x.link} aria-label="Link" onFocus={(e) => e.target.select()} />
         <p className="note yellow">No mailbox is connected, so nothing was emailed. Anyone with this link can use it, so send it to {x.name} only. It is shown here once.</p>
       </div>

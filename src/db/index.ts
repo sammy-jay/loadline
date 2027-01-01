@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import path from "node:path";
 import { GridFSBucket, MongoClient, type ClientSession, type Db, type Document, type Filter, type UpdateFilter } from "mongodb";
 import { tables, type Table, type TableName, type Tables } from "./schema";
@@ -104,7 +105,7 @@ async function open(): Promise<DB> {
     // Without a name in the address, MongoDB would use one called "test".
     const raw = client.db(/^mongodb(?:\+srv)?:\/\/[^/]+\/[^?]/.test(uri) ? undefined : "loadline");
     const hello = await raw.admin().command({ hello: 1 });
-    if (!hello.setName && hello.msg !== "isdbgrid") throw new Error("This MongoDB runs as a single server. Loadline needs a replica set, which every MongoDB Atlas database already is.");
+    if (!hello.setName && hello.msg !== "isdbgrid") throw new Error(`This MongoDB runs as a single server. ${APP_NAME} needs a replica set, which every MongoDB Atlas database already is.`);
     await Promise.all((Object.entries(tables) as [TableName, Table<Document>][]).map(async ([name, t]) => {
       if (t.indexes.length) await raw.collection(name).createIndexes(t.indexes.map((i) => ({ key: i.on, ...(i.unique ? { unique: true } : {}), ...(i.expires !== undefined ? { expireAfterSeconds: i.expires } : {}) })));
       else await raw.createCollection(name).catch((e) => { if (e.code !== 48) throw e; });

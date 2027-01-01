@@ -1,4 +1,7 @@
+import { APP_NAME } from "@/lib/app";
 import { z } from "zod";
+import { Refuse } from "./refuse";
+import { touch } from "./touch";
 import { getDb, type DB, type Row } from "@/db";
 import type { ActivityDetail, ActivityKind, Area, Entity } from "@/db/schema";
 import type { Session } from "@/lib/auth";
@@ -11,10 +14,7 @@ import type { AlertKind } from "@/lib/alert-kinds";
 import { isLocked, LOCKED } from "@/billing/state";
 
 export type Tx = DB;
-/** Stops a change and tells the person why. */
-export class Refuse extends Error {
-  constructor(message: string, public status = 400, public data?: unknown) { super(message); }
-}
+export { Refuse, touch };
 
 type LogEntry = {
   title: string; sub?: string; short?: string; before?: string | null; after?: string | null; kind: ActivityKind; area: Area; tone?: "red";
@@ -48,7 +48,7 @@ export type Actions = Record<string, Def<z.ZodType>>;
 export type PerformOpts = { clientId?: string; madeAt?: string; was?: Record<string, unknown>; take?: string[] };
 
 /** What always works, also at a company that did not pay: taking access away, and what someone sets for themselves. */
-const ALWAYS = new Set(["team.remove", "alerts.read", "emails.save"]);
+const ALWAYS = new Set(["side.set", "company.close", "team.remove", "alerts.read", "emails.save"]);
 export async function mustBePaid(db: DB, companyId: number) { if (await isLocked(db, companyId)) throw new Refuse(LOCKED, 402); }
 
 const lines = new Map<number, Promise<unknown>>();
@@ -59,9 +59,6 @@ function inLine<T>(companyId: number, run: () => Promise<T>): Promise<T> {
   lines.set(companyId, done);
   return mine;
 }
-type Touch = { by: number | null; who: string; entity?: Entity | null; entityId?: number | null };
-/** Tells every open page of the company that something changed. Also makes two changes at once wait for each other, across servers. */
-export const touch = async (tx: DB, companyId: number, by: Touch) => (await tx.pulse.put({ id: companyId }, { entity: null, entityId: null, ...by, at: now() }, { rev: 1 })).rev;
 
 export async function perform(all: Actions, s: Session, name: string, payload: unknown, opts: PerformOpts = {}) {
   const def = Object.hasOwn(all, name) ? all[name] : undefined;
@@ -93,7 +90,7 @@ export async function perform(all: Actions, s: Session, name: string, payload: u
       async log(e) {
         first ??= e;
         const { auto, detail, ...rest } = e;
-        await tx.activity.add({ companyId, at, who: auto ? "Loadline" : s.user.name, whoSub: auto ?? s.user.role, ...rest, detail: detail ?? {} });
+        await tx.activity.add({ companyId, at, who: auto ? APP_NAME : s.user.name, whoSub: auto ?? s.user.role, ...rest, detail: detail ?? {} });
       },
       async hist(entity, entityId, text, who = s.user.name) { await tx.history.add({ companyId, entity, entityId, at, who, text }); },
       mail(m) { letters.push(m); },
@@ -125,7 +122,7 @@ export async function perform(all: Actions, s: Session, name: string, payload: u
   }));
 }
 
-type Found = "rentals" | "contractors" | "stock" | "tanks" | "backloads" | "backloadLines" | "invoices" | "files" | "sites" | "users" | "agoDeliveries" | "deliveries" | "activity" | "imports" | "reportSchedules";
+type Found = "equipment" | "quotes" | "tickets" | "requests" | "budgets" | "counts" | "rentals" | "contractors" | "stock" | "tanks" | "backloads" | "backloadLines" | "invoices" | "files" | "sites" | "users" | "agoDeliveries" | "deliveries" | "activity" | "imports" | "reportSchedules";
 /** Finds one record of this company, or stops. */
 export async function find<K extends Found>(c: Ctx, table: K, id: number, what: string): Promise<Row<K>> {
   const row = await c.tx[table as "rentals"].one({ id, companyId: c.companyId });
@@ -133,9 +130,9 @@ export async function find<K extends Found>(c: Ctx, table: K, id: number, what: 
   return row as unknown as Row<K>;
 }
 /** The next RN-1064, MAT-0508 or BL-0420. */
-export async function nextCode(c: Ctx, table: "rentals" | "stock" | "backloads", prefix: string, first: number, width: number) {
+export async function nextCode(c: Ctx, table: "rentals" | "stock" | "backloads" | "equipment" | "quotes" | "tickets" | "requests", prefix: string, first: number, width: number) {
   const { companyId } = c;
-  const codes = table === "backloads" ? (await c.tx.backloads.find({ companyId })).map((x) => x.number) : (await c.tx[table as "stock"].find({ companyId })).map((x) => x.code);
+  const codes = table === "backloads" || table === "quotes" || table === "tickets" || table === "requests" ? (await c.tx[table as "backloads"].find({ companyId })).map((x) => x.number) : (await c.tx[table as "stock"].find({ companyId })).map((x) => x.code);
   const top = codes.reduce((n, v) => Math.max(n, +(v.match(/^[A-Z]+-(\d+)$/)?.[1] ?? 0)), first - 1);
   return (step = 1) => `${prefix}-${String(top + step).padStart(width, "0")}`;
 }

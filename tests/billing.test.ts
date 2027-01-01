@@ -19,7 +19,7 @@ import type { Owner } from "@/owner/auth";
 import { readOwnerView } from "@/owner/views";
 
 const PRICE = 6000000, DAY = "2026-12-28", at = (day: string, time = "14:54") => { process.env.TEST_NOW = `${day}T${time}:00+01:00`; };
-const terms = { startedOn: "2026-12-01", trialDays: 14, graceDays: 7 };
+const terms = { startedOn: "2026-12-01", trialDays: 7, graceDays: 7 };
 
 describe("the rules", () => {
   it("counts a month from any day", () => {
@@ -35,7 +35,7 @@ describe("the rules", () => {
     expect(on("2026-12-20")).toMatchObject({ state: "trial", until: "2026-12-20", lockOn: "2026-12-28" });
     expect(on("2026-12-21").state).toBe("due"); expect(on("2026-12-27").state).toBe("due"); expect(on("2026-12-28").state).toBe("locked");
     expect(standing({ ...terms, startedOn: null }, own, "2027-05-01").state).toBe("off"); expect(standing(terms, { ...own, free: true }, "2027-05-01").state).toBe("free");
-    expect(standing(terms, null, "2026-12-15").state).toBe("trial"); expect(standing(terms, { ...own, paidUntil: "2027-01-20" }, "2027-01-20").state).toBe("paid");
+    expect(standing(terms, null, "2026-12-08").state).toBe("trial"); expect(standing(terms, null, "2026-12-09").state).toBe("due"); expect(standing(terms, { ...own, paidUntil: "2027-01-20" }, "2027-01-20").state).toBe("paid");
   });
   it("starts today after being read-only, and joins on otherwise", () => {
     const own = { trialEndsOn: null, paidUntil: "2026-12-10", free: false, day: 11 };
@@ -154,7 +154,7 @@ describe("paying", () => {
     it("tells people first, then charges once", async () => {
       await ready();
       at("2027-01-29", "09:00"); await runBilling(); expect(await mails()).toHaveLength(0);
-      at("2027-01-30", "09:00"); await runBilling(); await runBilling(); const told = await mails(); expect(told.map((m) => m.subject)).toContain("Loadline renews soon"); expect(new Set(told.map((m) => m.to)).size).toBe(told.length);
+      at("2027-01-30", "09:00"); await runBilling(); await runBilling(); const told = await mails(); expect(told.map((m) => m.subject)).toContain("Rigvara renews soon"); expect(new Set(told.map((m) => m.to)).size).toBe(told.length);
       expect(await tries()).toHaveLength(0);
       at("2027-02-02", "07:00"); await runBilling(); expect(await tries()).toHaveLength(0);
       at("2027-02-02", "09:00"); await Promise.all([runBilling(), runBilling(), runBilling()]); await runBilling();
@@ -173,7 +173,7 @@ describe("paying", () => {
     it("tries a refused card four times over six days, then locks, and opens again when paid", async () => {
       await ready(); desk.next.card = "declined"; for (let n = 0; n <= 12; n++) { at(addDays("2027-02-02", n), "09:00"); await runBilling(); await runBilling(); }
       const all = await tries(); expect(all.map((c) => c.at.toISOString().slice(0, 10))).toEqual(["2027-02-02", "2027-02-04", "2027-02-06", "2027-02-08"]); expect(all.every((c) => c.status === "failed" && /Insufficient/.test(c.error!))).toBe(true);
-      const said = (await mails()).filter((m) => m.to.includes("tari@")).map((m) => m.subject); expect(said.filter((s) => s === "We could not renew Loadline")).toHaveLength(4); expect(said.filter((s) => s.includes("read-only"))).toHaveLength(1);
+      const said = (await mails()).filter((m) => m.to.includes("tari@")).map((m) => m.subject); expect(said.filter((s) => s === "We could not renew Rigvara")).toHaveLength(4); expect(said.filter((s) => s.includes("read-only"))).toHaveLength(1);
       expect(await isLocked(x.db, 1)).toBe(true);
       expect((await paid(p)).row.from).toBe("2027-02-14"); expect(await isLocked(x.db, 1)).toBe(false);
     });
@@ -210,9 +210,9 @@ describe("paying", () => {
     it("starts charging with free days for everyone", async () => {
       await owner("billing.stop", {}); expect((await bill()).state).toBe("off"); await nope(() => buy(), /nothing to pay/); await nope(() => owner("billing.stop", {}), /already/);
       await x.db.raw.collection("billing").deleteMany({}); at("2027-06-01"); await owner("billing.start", { tell: true }); await nope(() => owner("billing.start", { tell: true }), /already/);
-      expect(await bill()).toMatchObject({ state: "trial", until: "2027-06-15" }); expect((await mails()).filter((m) => m.to.includes("tari@"))).toHaveLength(1);
-      const co = await x.db.transaction((tx) => newCompany(tx, { name: "Late Co", field: "x", site: "x", currencies: ["NGN"] }, { name: "Zed", email: "zed@late.example", passwordHash: "x" })); at("2027-06-02"); expect(await standingOf(x.db, co.co.id)).toMatchObject({ state: "trial", until: "2027-06-15" });
-      expect((await x.db.transaction((tx) => newCompany(tx, { name: "Later Co", field: "x", site: "x", currencies: ["NGN"] }, { name: "Zod", email: "zod@late.example", passwordHash: "x" }).then((n) => standingOf(tx, n.co.id)))).until).toBe("2027-06-16");
+      expect(await bill()).toMatchObject({ state: "trial", until: "2027-06-08" }); expect((await mails()).filter((m) => m.to.includes("tari@"))).toHaveLength(1);
+      const co = await x.db.transaction((tx) => newCompany(tx, { name: "Late Co", field: "x", site: "x", currencies: ["NGN"] }, { name: "Zed", email: "zed@late.example", passwordHash: "x" })); at("2027-06-02"); expect(await standingOf(x.db, co.co.id)).toMatchObject({ state: "trial", until: "2027-06-08" });
+      expect((await x.db.transaction((tx) => newCompany(tx, { name: "Later Co", field: "x", site: "x", currencies: ["NGN"] }, { name: "Zod", email: "zod@late.example", passwordHash: "x" }).then((n) => standingOf(tx, n.co.id)))).until).toBe("2027-06-09");
     });
     it("records a payment made by hand once, and can take it back", async () => {
       const key = randomUUID(), pay = { id: 1, months: 3, amount: PRICE * 3, currency: "NGN", how: "Bank transfer", note: "GTB 1234", key };
@@ -225,11 +225,11 @@ describe("paying", () => {
     it("never takes back a payment a provider made here, and leaves test money out of the income", async () => {
       const { row } = await paid(); await nope(() => owner("billing.undo", { id: row.id }), /by hand/); expect((await readOwnerView(me, "billing"))!.data.month.ngn).toBe(0);
     });
-    it("moves the end and gives Loadline away", async () => {
+    it("moves the end and gives Rigvara away", async () => {
       await owner("billing.until", { id: 1, until: "2027-01-20" }); expect(await bill()).toMatchObject({ state: "trial", until: "2027-01-20" }); await nope(() => owner("billing.until", { id: 1, until: "2026-12-01" }), /already passed/);
       await paid("paystack", { auto: true }); await owner("billing.until", { id: 1, until: "2027-01-31" }); expect(await bill()).toMatchObject({ state: "paid", until: "2027-01-31" }); expect((await paid()).row).toMatchObject({ from: "2027-02-01", until: "2027-02-28" });
       expect(await owner("billing.free", { id: 1, free: true })).toBeNull(); expect(await bill()).toMatchObject({ state: "free", own: { card: null } }); expect(desk.calls.at(-1)!.path).toContain("deactivate"); await nope(() => buy(), /free of charge/);
-      at("2027-06-01"); expect((await bill()).state).toBe("free"); await owner("billing.free", { id: 1, free: false }); expect(await bill()).toMatchObject({ state: "trial", until: "2027-06-15" });
+      at("2027-06-01"); expect((await bill()).state).toBe("free"); await owner("billing.free", { id: 1, free: false }); expect(await bill()).toMatchObject({ state: "trial", until: "2027-06-08" });
     });
     it("changes the price for what is paid next, not for what is agreed", async () => {
       await paid("paystack", { auto: true }); at("2027-01-31", "09:00"); await owner("billing.plan", { ngn: 7000000, usd: null, trialDays: 14, graceDays: 7 }); await owner("billing.plan", { ngn: 8000000, usd: null, trialDays: 14, graceDays: 7 });

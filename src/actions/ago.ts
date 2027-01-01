@@ -56,7 +56,8 @@ async function dipTank(c: Ctx, tankId: number, reading: number) {
   if (reading > tank.capacity) throw new Refuse(`${tank.name} only holds ${litres(tank.capacity)}`);
   await c.tx.agoDips.add({ companyId: c.companyId, tankId: tank.id, on: c.on, at: c.at, litres: reading, records: tank.litres, by: c.s.user.name });
   const missing = Math.round(tank.litres - reading);
-  if (missing >= 100) {
+  // A small difference is normal. The company says how much is still fine.
+  if (missing > c.s.company.agoAllowed && (c.s.company.agoAllowed > 0 || missing >= 100)) {
     // A tank that is short right after a delivery points at the delivery.
     const own = (await tanksAt(c, tank.siteId)).map((x) => x.id);
     const [d] = (await c.tx.agoDeliveries.find({ companyId: c.companyId, on: { $gte: addDays(c.on, -1) }, status: "ok" }, { sort: { on: -1, id: -1 } })).filter((x) => own.includes(x.tankId));

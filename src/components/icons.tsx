@@ -38,6 +38,13 @@ const PATHS = {
   message: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   horn: <><path d="m3 11 18-5v12L3 13v-2z" /><path d="M11.600 16.800a3 3 0 1 1-5.800-1.600" /></>,
   card: <><rect width="20" height="14" x="2" y="5" rx="2" /><path d="M2 10h20M6 15h4" /></>,
+  link: <path d="M10 13a5 5 0 0 0 7.500.5l3-3a5 5 0 0 0-7-7l-1.700 1.700M14 11a5 5 0 0 0-7.500-.5l-3 3a5 5 0 0 0 7 7l1.700-1.700" />,
+  coins: <><circle cx="8" cy="8" r="6" /><path d="M18.090 10.370A6 6 0 1 1 10.340 18M7 6h1v4M16.700 13.900l.7.7-2.800 2.800" /></>,
+  tool: <path d="M14.700 6.300a1 1 0 0 0 0 1.400l1.600 1.600a1 1 0 0 0 1.400 0l3.770-3.770a6 6 0 0 1-7.940 7.940l-6.910 6.910a2.120 2.120 0 0 1-3-3l6.910-6.910a6 6 0 0 1 7.940-7.940z" />,
+  pen: <path d="M12 20h9M16.500 3.500a2.120 2.120 0 0 1 3 3L7 19l-4 1 1-4z" />,
+  swap: <path d="M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4" />,
+  target: <><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></>,
+  inbox: <><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.450 5.110 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.450-6.890A2 2 0 0 0 16.760 4H7.240a2 2 0 0 0-1.790 1.110z" /></>,
   pause: <><circle cx="12" cy="12" r="10" /><path d="M10 15V9M14 15V9" /></>,
   copy: <><rect width="13" height="13" x="9" y="9" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>,
   download: <path d="M12 3v12M7 10l5 5 5-5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />,
@@ -52,7 +59,7 @@ export function Icon({ name, size = 15, className }: { name: IconName; size?: nu
     </svg>
   );
 }
-/** The Loadline mark: a load line, as painted on a hull. */
+/** The app mark: a load line, as painted on a hull. */
 export function Mark({ size = 16 }: { size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="8" cy="8" r="4.6" /><path d="M1 8h14" /></svg>;
 }

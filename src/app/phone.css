@@ -72,6 +72,8 @@
   .tabs { display: block; min-height: 0; padding: 0; border: 0; } .tabs > .grow { display: none; }
   .tab-list { display: flex; gap: 22px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); } .tabs .tab { height: 48px; margin: 0; flex: none; font-size: 15px; }
   .tab-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--row); } .tab-tools:empty { display: none; } .tab-tools > .grow { display: none; } .tab-tools > .input.auto { flex: 1 1 130px; min-width: 0; } .tabs .find, .sec-row .find { flex: 1 1 100%; order: -1; } .tab-tools > .seg { flex: 1 1 auto; }
+  .sec.ahead { padding: 16px 16px 4px; }
+  .labels { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; } .label-card input { width: 22px; height: 22px; }
   .sec-row { gap: 8px; padding: 12px 16px; } .sec-row > .input.auto { flex: 1 1 130px; min-width: 0; }
   .main > .sec, .sec-table { padding: 18px 16px; } .strip { margin: 0 16px 16px; padding: 12px 14px; } .strip > p { flex: 1 1 calc(100% - 28px); } .strip .btn { flex: 1 1 auto; } .foot-link { padding-inline: 16px; } .top + .strip { margin-top: 14px; }
   .h { flex-wrap: wrap; gap: 4px 14px; } .empty { padding: 48px 24px; font-size: 15px; }
@@ -155,4 +157,5 @@
 }
 @media screen and (max-width: 700px) {
   .pay-form .seg { display: flex; } .pay-form .seg > * { flex: 1; justify-content: center; height: 40px; padding: 0 4px; } .pay-way { min-height: 66px; } .pay-sum { flex-direction: column; align-items: stretch; } .pay-sum .btn { height: 48px; font-size: 16px; }
+  .ask-box { padding: 16px 16px 2px; } .asks { padding: 8px 16px 24px; }
 }

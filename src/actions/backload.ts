@@ -46,7 +46,7 @@ export const backloadActions = {
           }
         } else if (i.reason === "Return") links.toStockId = s.id;
       }
-      if (i.reason === "Off-hire" && i.rentalId) links.rentalId = (await find(c, "rentals", i.rentalId, "The rental")).id;
+      if (i.reason === "Off-hire" && i.rentalId) links.rentalId = (await find(c, "rentals", i.rentalId, "The hire")).id;
       await c.tx.backloadLines.add({ ...i, kg: Math.round(i.kg), rentalId: null, ...links, companyId: c.companyId, backloadId: b.id, line: (lines.at(-1)?.line ?? 0) + 1 });
       await c.log({ title: `Unit ${i.unitNo} added to ${b.number}`, sub: `${i.contents}, ${tonnes(i.kg)}`, before: null, after: i.reason, kind: "added", area: "Backload", entity: "backload", entityId: b.id });
     },
@@ -137,8 +137,8 @@ export const backloadActions = {
           await c.log({ auto, title: `${s.shortName} received at ${to.name}`, sub: `${b.number}, unit ${l.unitNo}`, before: `${num(s.onHand)} ${s.unit}`, after: `${num(after)} ${s.unit}`, kind: "automatic", area: "Inventory", entity: "stock", entityId: s.id });
         } else if (l.reason === "Off-hire" && l.rentalId) {
           const r = await endHire(c, l.rentalId, c.on, `Returned on ${b.number}`);
-          outcome = `Ended rental ${r.code}`;
-          await c.log({ auto, title: `${r.shortName} rental ended`, sub: `Rental ${r.code}, ${b.number}`, before: "On hire", after: "Returned", kind: "automatic", area: "Rentals", entity: "rental", entityId: r.id });
+          outcome = r.asked ? `Off-hire of ${r.code} asked for` : `Ended hire ${r.code}`;
+          await c.log({ auto, title: r.asked ? `${r.shortName}: off-hire asked for` : `${r.shortName} hire ended`, sub: `Hire ${r.code}, ${b.number}`, before: "On hire", after: r.asked ? "Waiting for the contractor" : "Returned", kind: "automatic", area: "Rentals", entity: "rental", entityId: r.id });
         } else if (l.reason === "Waste") outcome = "Left inventory for good";
         await c.tx.backloadLines.set({ id: l.id }, { outcome, missing: gone.includes(l) });
       }
@@ -149,6 +149,24 @@ export const backloadActions = {
       });
       await c.tell("loads", { title: `${b.number} was received at ${to.name}`, sub: gone.length ? `${plural(gone.length, "unit")} missing or damaged: ${gone.map((l) => l.unitNo).join(", ")}. Received by ${i.receivedBy}.` : `All ${plural(lines.length, "unit")} arrived. Received by ${i.receivedBy}.`, href: `/backload/${b.id}`, tone: gone.length ? "red" : "blue" });
       return { joined, rentalsEnded: lines.filter((l) => l.rentalId && !gone.includes(l)).length };
+    },
+  }),
+  "backload.dispose": action({
+    need: ["Backload", "Sign"],
+    input: z.object({ id, lines: z.array(id).min(1, "Tick at least one unit").max(200), on: day("the day it was taken away"), by: text("who took it away", 80), paper: text("the number on the disposal paper", 60) }),
+    async run(c, i) {
+      const b = await find(c, "backloads", i.id, "The manifest"), got = b.receivedAt && local(b.receivedAt).date;
+      if (!got) throw new Refuse(`${b.number} has not been received yet`);
+      if (i.on < got) throw new Refuse("It cannot have been taken away before it was received");
+      if (i.on > c.on) throw new Refuse("This day has not come yet");
+      const units = (await linesOf(c, b.id)).filter((l) => i.lines.includes(l.id));
+      if (units.length !== new Set(i.lines).size) throw new Refuse("This unit is not on the manifest");
+      for (const l of units) {
+        if (l.reason !== "Waste" || l.missing) throw new Refuse(`${l.unitNo} is not waste that was received`);
+        if (l.disposal) throw new Refuse(`${l.unitNo} was already taken away by ${l.disposal.by}`);
+        await c.tx.backloadLines.set({ id: l.id }, { disposal: { on: i.on, by: i.by, paper: i.paper }, outcome: `Disposed of by ${i.by}` });
+      }
+      await c.log({ title: `Waste from ${b.number} disposed of`, sub: `${i.by}, paper ${i.paper}`, before: "At the yard", after: `${plural(units.length, "unit")}, ${tonnes(units.reduce((n, l) => n + l.kg, 0))}`, kind: "changed", area: "Backload", entity: "backload", entityId: b.id, detail: { rows: units.map((l) => ({ what: l.unitNo, before: l.contents, after: i.paper })) } });
     },
   }),
 };

@@ -1,10 +1,11 @@
+import { APP_NAME } from "@/lib/app";
 import type { Row } from "@/db";
 import type { Card, Provider } from "@/db/schema";
 import { appUrl } from "@/lib/mail";
 import { keyOf } from "./keys";
 
 /*
- * Paystack and Stripe, reduced to what Loadline needs: open a payment page, ask how a payment stands, and charge a saved card.
+ * Paystack and Stripe, reduced to what the app needs: open a payment page, ask how a payment stands, and charge a saved card.
  * People always type their card on the provider's own page. What a payment is worth is only ever learned by asking here.
  */
 type Charge = Row<"charges">;
@@ -90,7 +91,7 @@ const stripe: Desk = {
     const { json } = await stripeCall("POST", "/v1/checkout/sessions", {
       mode: "payment", client_reference_id: c.reference, metadata: { reference: c.reference }, success_url: go.back, cancel_url: go.cancel,
       ...(go.customer ? { customer: go.customer } : { customer_email: c.email, customer_creation: "always" }),
-      line_items: { 0: { quantity: 1, price_data: { currency: c.currency.toLowerCase(), unit_amount: c.amount, product_data: { name: `Loadline for ${c.company}, ${c.months === 1 ? "1 month" : `${c.months} months`}` } } } },
+      line_items: { 0: { quantity: 1, price_data: { currency: c.currency.toLowerCase(), unit_amount: c.amount, product_data: { name: `${APP_NAME} for ${c.company}, ${c.months === 1 ? "1 month" : `${c.months} months`}` } } } },
       payment_intent_data: { metadata: { reference: c.reference }, ...(c.auto ? { setup_future_usage: "off_session" } : {}) },
     }, c.reference);
     if (typeof json.url !== "string") throw new Away(words(json.error ?? json));
@@ -114,7 +115,7 @@ const stripe: Desk = {
     return pi.status === "processing" ? { state: "open" } : { state: "failed", why: stripeWhy(pi.last_payment_error) };
   },
   async charge(c, card) {
-    const { status, json } = await stripeCall("POST", "/v1/payment_intents", { amount: c.amount, currency: c.currency.toLowerCase(), customer: card.customer, payment_method: card.code, off_session: true, confirm: true, automatic_payment_methods: { enabled: true }, return_url: `${appUrl()}/billing`, description: `Loadline for ${c.company}`, metadata: { reference: c.reference }, expand: { 0: "payment_method" } }, c.reference);
+    const { status, json } = await stripeCall("POST", "/v1/payment_intents", { amount: c.amount, currency: c.currency.toLowerCase(), customer: card.customer, payment_method: card.code, off_session: true, confirm: true, automatic_payment_methods: { enabled: true }, return_url: `${appUrl()}/billing`, description: `${APP_NAME} for ${c.company}`, metadata: { reference: c.reference }, expand: { 0: "payment_method" } }, c.reference);
     // Still busy with the same request, or not sure: that says nothing about the card.
     if (status === 409 || json.error?.type === "idempotency_error") throw new Away(words(json.error ?? json));
     if (json.error) return { state: "failed", why: stripeWhy(json.error) };

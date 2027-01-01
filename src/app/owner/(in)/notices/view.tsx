@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { useState } from "react";
 import { Icon } from "@/components/icons";
 import { Empty, Field, Pick, Pill, type Tone } from "@/components/ui";
@@ -32,7 +33,7 @@ function NewNotice({ onClose }: { onClose(): void }) {
       if (f.until.trim() && !until) return "The last day is not a real date. Write it like 7 January 2027.";
       return act("notice.add", { text: f.text, tone: f.tone, companyId: f.companyId ? +f.companyId : null, until, email: f.email }, "The notice is on their pages now");
     }}>
-      <label className="field">What it says<textarea className="input" maxLength={240} value={f.text} onChange={(e) => set({ ...f, text: e.target.value })} placeholder="Loadline is down for maintenance on Sunday from 22:00 to 23:00." /></label>
+      <label className="field">What it says<textarea className="input" maxLength={240} value={f.text} onChange={(e) => set({ ...f, text: e.target.value })} placeholder={`${APP_NAME} is down for maintenance on Sunday from 22:00 to 23:00.`} /></label>
       <div className="grid2"><Pick label="Who sees it" value={f.companyId} onChange={(e) => set({ ...f, companyId: e.target.value })} options={[["", "Every company"], ...shell.companies.filter((c) => !c.paused).map((c) => [c.id, c.name] as [number, string])]} /><Pick label="Kind" value={f.tone} onChange={(e) => set({ ...f, tone: e.target.value as typeof f.tone })} options={Object.entries(TONES).map(([k, [label]]) => [k, label])} /></div>
       <Field label="Last day" value={f.until} onChange={(e) => set({ ...f, until: e.target.value })} placeholder="Blank keeps it until you end it" />
       {shell.mailbox && <label className="check"><input type="checkbox" checked={f.email} onChange={(e) => set({ ...f, email: e.target.checked })} />Email it to their super admins too</label>}

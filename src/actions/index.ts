@@ -8,9 +8,14 @@ import { backloadActions } from "./backload";
 import { moneyActions } from "./money";
 import { companyActions } from "./company";
 import { importActions } from "./import";
+import { shareActions } from "./share";
+import { serviceActions } from "./service";
+import { invoiceActions } from "./invoices";
+import { controlActions } from "./control";
+import { sampleActions } from "./sample";
 
 const all: Actions = {
-  ...rentalActions, ...stockActions, ...agoActions, ...backloadActions, ...moneyActions, ...companyActions, ...importActions,
+  ...rentalActions, ...shareActions, ...serviceActions, ...invoiceActions, ...controlActions, ...sampleActions, ...stockActions, ...agoActions, ...backloadActions, ...moneyActions, ...companyActions, ...importActions,
   /** Puts an old value back. The log keeps both entries. */
   "activity.undo": action({
     need: "any", input: z.object({ id }),

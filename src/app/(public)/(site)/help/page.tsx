@@ -1,10 +1,11 @@
+import { APP_NAME } from "@/lib/app";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LastWord, PageHead } from "../parts";
 import { Questions } from "../questions";
 import { TOPICS } from "./questions";
 
-export const metadata: Metadata = { title: "Help", description: "How to set up Loadline, record a day, work offline and manage access.", alternates: { canonical: "/help" } };
+export const metadata: Metadata = { title: "Help", description: `How to set up ${APP_NAME}, record a day, work offline and manage access.`, alternates: { canonical: "/help" } };
 export default function Page() {
   return <>
     <PageHead title="Help and questions" lead="Short answers about setting up, the daily work and what happens when the connection drops." />

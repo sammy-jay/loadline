@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -24,7 +25,7 @@ export function Companies({ rows }: ViewOf<"companies">) {
       <Find label="Company or field" value={find} onChange={setFind} />
       <select className="input low auto" aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}><option value="new">Newest first</option><option value="used">Most used first</option><option value="name">By name</option></select>
     </Tabs>
-    {tab === "quiet" && list.length > 0 && <p className="own-say">Nobody at these companies has opened Loadline for two weeks.</p>}
+    {tab === "quiet" && list.length > 0 && <p className="own-say">Nobody at these companies has opened {APP_NAME} for two weeks.</p>}
     {list.length ? <div className="scroll"><table className="tbl wide two-line rows">
       <thead><tr><th style={{ width: "30%" }}>Company</th><th style={{ width: "13%" }}>Joined</th><th className="r" style={{ width: "11%" }}>People</th><th className="r" style={{ width: "15%" }}>Changes, 30 days</th><th className="r" style={{ width: "19%" }}>Last seen</th><th className="r" style={{ width: "12%" }}>Status</th></tr></thead>
       <tbody>{list.map((c) => <tr key={c.id} className="go-ph"><th className="t"><Link className="row-link" href={`/owner/companies/${c.id}`}>{c.name}</Link><span className="s">{c.field}</span><span className="ph">{plural(c.people, "person", "people")}, {plural(c.changes, "change")} in 30 days</span></th>

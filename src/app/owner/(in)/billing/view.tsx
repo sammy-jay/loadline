@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import Link from "next/link";
 import { useState } from "react";
 import { Icon } from "@/components/icons";
@@ -22,7 +23,7 @@ export function Billing(d: Data) {
   const list = rows.filter((c) => matches(find, c.name)).sort((a, b) => RANK[a.pay.state] - RANK[b.pay.state] || (a.pay.until ?? "").localeCompare(b.pay.until ?? "") || a.name.localeCompare(b.name)), shown = payments.filter((p) => matches(find, p.company, p.reference, p.how));
   return <>
     <OwnerTop title="Billing" sub={on ? `Charging since ${dMonthYear(plan.startedOn!)}` : "Nobody is charged yet"}>{on && <button className="btn" onClick={() => setAsk("record")}><Icon name="plus" size={14} />Record a payment</button>}<button className="btn" onClick={() => setAsk("plan")}>Change price</button></OwnerTop>
-    {!on ? <section className="strip"><I name="card" tone="blue" /><p><b>Everyone uses Loadline for free until you start charging.</b> {ready ? `Each company then gets ${plural(plan.trialDays, "free day")}, and pays ${money(plan.ngn, "NGN")} a month after that.` : "Connect Paystack or Stripe first, as shown on this page."}</p><button className="btn primary" disabled={!ready} onClick={() => setAsk("start")}>Start charging</button></section>
+    {!on ? <section className="strip"><I name="card" tone="blue" /><p><b>Everyone uses {APP_NAME} for free until you start charging.</b> {ready ? `Each company then gets ${plural(plan.trialDays, "free day")}, and pays ${money(plan.ngn, "NGN")} a month after that.` : "Connect Paystack or Stripe first, as shown on this page."}</p><button className="btn primary" disabled={!ready} onClick={() => setAsk("start")}>Start charging</button></section>
       : !ready ? <section className="strip red"><I name="alert" tone="red" /><p><b>Companies cannot pay online.</b> No payment provider is connected. You can still record payments by hand.</p></section>
       : setups.some((s) => s.on && !s.live) && <section className="strip red"><I name="alert" tone="red" /><p><b>A test key is in use.</b> Anyone can pay with a test card and no money arrives. Use the live key before real companies pay.</p></section>}
     <section className="kpis">
@@ -42,7 +43,7 @@ export function Billing(d: Data) {
       <aside className="aside">
         <section><Head title="The plan"><button className="link" onClick={() => setAsk("plan")}>Change</button></Head><KV k="A month">{money(plan.ngn, "NGN")}</KV>{plan.usd && <KV k="With Stripe">{money(plan.usd, "USD")}</KV>}<KV k="Free days at the start">{plan.trialDays}</KV><KV k="Read-only after">{plural(plan.graceDays, "day")} unpaid</KV><p className="s" style={{ marginTop: 10 }}>For a whole company, however many people use it.</p></section>
         {setups.map((s) => <Setup key={s.provider} s={s} />)}
-        {on && <section><Head title="Stop charging" /><p className="m">Everyone uses Loadline for free again, until you start once more.</p><button className="btn danger" style={{ marginTop: 12 }} onClick={() => setAsk("stop")}>Stop charging</button></section>}
+        {on && <section><Head title="Stop charging" /><p className="m">Everyone uses {APP_NAME} for free again, until you start once more.</p><button className="btn danger" style={{ marginTop: 12 }} onClick={() => setAsk("stop")}>Stop charging</button></section>}
       </aside>
     </div>
     {ask === "plan" && <PlanForm plan={plan} mail={d.mailbox} onClose={close} />}
@@ -68,7 +69,7 @@ function Setup({ s }: { s: Data["setups"][number] }) {
         <li>Put the secret key from your {name} dashboard in the .env file, after {s.setting}.</li>
         <li>In {name}, add this webhook address. {name} uses it to say that a payment arrived.<CopyLine value={s.hook} label={`the ${name} webhook address`} /></li>
         {stripe && <><li>Pick these events for it.<CopyLine value={EVENTS.join(", ")} label="the events" /></li><li>Put its signing secret in the .env file, after STRIPE_WEBHOOK_SECRET.</li></>}
-        <li>Start Loadline again.</li>
+        <li>Start {APP_NAME} again.</li>
       </ol>
     </details>
   </section>;
@@ -88,7 +89,7 @@ function PlanForm({ plan, mail, onClose }: { plan: Data["plan"]; mail: boolean; 
 function StartForm({ d, onClose }: { d: Data; onClose(): void }) {
   const { act } = useOwner(), [tell, setTell] = useState(d.mailbox), test = d.setups.filter((s) => s.on && !s.live), n = d.rows.filter((c) => c.pay.state !== "free").length;
   return <OwnerForm title="Start charging?" submit="Start charging" onClose={onClose} run={() => act("billing.start", { tell }, "Charging has started")}>
-    <p>{plural(n, "company", "companies")} on Loadline now {n === 1 ? "gets" : "get"} {plural(d.plan.trialDays, "free day")}. After that it costs {money(d.plan.ngn, "NGN")} a month. A company that does not pay for another {plural(d.plan.graceDays, "day")} becomes read-only. Nothing is ever deleted.</p>
+    <p>{plural(n, "company", "companies")} on {APP_NAME} now {n === 1 ? "gets" : "get"} {plural(d.plan.trialDays, "free day")}. After that it costs {money(d.plan.ngn, "NGN")} a month. A company that does not pay for another {plural(d.plan.graceDays, "day")} becomes read-only. Nothing is ever deleted.</p>
     {test.length > 0 && <p className="note yellow">{test.map((s) => PROVIDERS[s.provider].name).join(" and ")} {test.length > 1 ? "use test keys" : "uses a test key"}. That is right for trying it out, but no real money arrives.</p>}
     {d.mailbox ? <label className="check"><input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} />Tell their super admins and finance by email</label> : <p className="note yellow">No mailbox is connected, so nobody gets an email about it. They see it on their pages when three days are left.</p>}
   </OwnerForm>;

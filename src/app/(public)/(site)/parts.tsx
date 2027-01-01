@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { RigArt, SeaArt, Signature, VesselArt, YardArt } from "@/components/scenes";
@@ -5,7 +6,7 @@ import { getSession } from "@/lib/auth";
 
 /** The two buttons that start every visit. They change once someone is signed in. */
 export async function Start() {
-  if (await getSession()) return <div className="ctas"><Link className="cta" href="/overview">Open Loadline</Link></div>;
+  if (await getSession()) return <div className="ctas"><Link className="cta" href="/overview">Open {APP_NAME}</Link></div>;
   return <div className="ctas"><Link className="cta" href="/set-up">Set up your company</Link><Link className="cta ghost" href="/sign-in">Sign in</Link></div>;
 }
 export function PageHead({ title, lead, view, children }: { title: string; lead: string; view?: string; children?: ReactNode }) {

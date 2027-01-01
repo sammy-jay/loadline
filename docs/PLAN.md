@@ -1,7 +1,7 @@
-# Loadline build plan
+# Rigvara build plan
 
-Loadline tracks what an oil field has on hire, in stock, in its tanks and on the boat.
-The design is a 47-artboard canvas, "Loadline operator design". This plan turns it into a working app.
+Rigvara tracks what an oil field has on hire, in stock, in its tanks and on the boat.
+The design is a 47-artboard canvas, "Rigvara operator design". This plan turns it into a working app.
 
 ## Decisions
 
@@ -14,7 +14,7 @@ The design is a 47-artboard canvas, "Loadline operator design". This plan turns 
 | Email | Any SMTP mailbox. Emails are written to the database first, then sent, and tried again if the mailbox is down | No alert is lost, and the mailbox can change |
 | Money | Whole cents and kobo, in the currency billed. The exchange rate is only used for combined totals | Matches the Settings screen |
 | Sign-in | Email and password, server-side sessions | No outside service needed |
-| Payments | Paystack and Stripe pages, with Loadline keeping the paid-until date itself | No card numbers here, and one rule for both providers and for bank transfers |
+| Payments | Paystack and Stripe pages, with Rigvara keeping the paid-until date itself | No card numbers here, and one rule for both providers and for bank transfers |
 | Changes | Every write goes through one endpoint, `/api/do`, with a client id | Lets the same change run online, or wait offline and be sent once |
 | Styling | Plain CSS with the design's own values | Closest match to the design |
 
@@ -33,6 +33,14 @@ The design is a 47-artboard canvas, "Loadline operator design". This plan turns 
 11. Owner dashboard: every company and person, pausing, notices, messages, emails and an owner log, with its own sign-in
 12. Billing: a monthly price per company, Paystack and Stripe, renewals, reminders, read-only when unpaid, and a Billing page for companies and for the owner
 13. Checks: calculation tests, end-to-end tests, screenshot comparison with the design
+14. The larger plan in `BUILD_PLAN.md`: service companies, shared hire records, equipment, job tickets, quotes, invoices, disputes, savings, requests, budgets, stock counts, labels, guest links, second sign-in step, export, backup and the assistant
+
+## Not built yet
+
+- WhatsApp alerts, single sign-on and direct links to accounting software (Excel and CSV files only)
+- Other time zones: every company runs on `Africa/Lagos`
+- Virus scanning of uploaded files
+- The assistant has only been tested against a stand-in service, and its reading has not been measured on real papers
 
 ## Before real use
 

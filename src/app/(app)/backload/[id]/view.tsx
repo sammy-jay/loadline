@@ -1,13 +1,14 @@
 "use client";
-import type { BackloadRow } from "@/data/tables";
+import Link from "next/link";
+import type { ViewData } from "@/data/views";
 import { useLive } from "@/components/live";
 import { byReason, reasonTone, Step, steps } from "@/components/steps";
 import { Top } from "@/components/top";
-import { Empty, Head, PopLink } from "@/components/ui";
+import { Empty, Head, I, Pill, PopLink } from "@/components/ui";
 import { dm, local, wdm } from "@/lib/dates";
 import { firstWord, plural, tonnes } from "@/lib/format";
 
-export function Manifest({ b, outcomes }: { b: BackloadRow; outcomes: string[] }) {
+export function Manifest({ b, outcomes, files }: ViewData<"backload">) {
   const { refs: { today, can, user, company }, act } = useLive();
   const packing = b.status === "packing";
   const note = (x: ReturnType<typeof steps>[number]) => {
@@ -17,6 +18,7 @@ export function Manifest({ b, outcomes }: { b: BackloadRow; outcomes: string[] }
     if (x.name === "Sailing") return `Planned ${wdm(b.sailOn)}`;
     return "Not yet";
   };
+  const waste = b.lines.filter((l) => l.reason === "Waste" && !l.missing), here = waste.filter((l) => !l.disposal);
   const got = b.receivedAt ? local(b.receivedAt) : null;
   return <>
     <Top title={b.number} crumb={["Backload", "/backload"]} sub={`${b.vessel}, ${b.from.name} to ${b.to.port}`}>
@@ -39,6 +41,11 @@ export function Manifest({ b, outcomes }: { b: BackloadRow; outcomes: string[] }
         <tbody>{b.lines.map((l, n) => <tr key={l.id}><th className="m">{l.line}</th><td className="t"><b>{l.unitNo}</b><span className="ph">{l.contents}</span><span className="ph">{l.owner}</span></td><td>{l.contents}</td><td className="m">{l.owner}</td><td className="r v1">{tonnes(l.kg)}</td><td className="v2 s-ph"><span className={`dot ${reasonTone(l.reason)}`} />{l.reason}</td>
           <td className="ln"><span className="between"><span className={l.missing ? "red" : undefined}>{outcomes[n]}</span>{packing && can.sign && <button className="link no-print" onClick={() => act("backload.removeLine", { id: l.id }, { done: `${l.unitNo} taken off` })}>Take off</button>}</span></td></tr>)}
           <tr className="sum"><th /><td className="t">{plural(b.lines.length, "unit")}</td><td /><td /><td className="r v1">{tonnes(b.kg)}</td><td /><td /></tr></tbody></table></div>
+      <section className="sec-table pair">
+        {waste.length > 0 && <div><Head title="Waste, from site to disposal">{got && here.length > 0 && can.sign && <PopLink m="dispose" id={b.id}>Record disposal</PopLink>}</Head>
+          {waste.map((l) => <div key={l.id} className="entry between"><span className="min0 wrap"><b>{l.unitNo}</b>, {l.contents}<span className="s" style={{ display: "block" }}>{l.disposal ? `${l.disposal.by}, ${dm(l.disposal.on)}, paper ${l.disposal.paper}` : tonnes(l.kg)}</span></span><Pill tone={l.disposal ? "green" : got ? "yellow" : "grey"}>{l.disposal ? "Disposed of" : got ? "At the yard" : b.status === "sailing" ? "At sea" : "On site"}</Pill></div>)}</div>}
+        <div className="no-print"><Head title="Papers"><PopLink m="upload" to={`backload:${b.id}`}>Add</PopLink></Head>{files.map((f) => <Link key={f.id} href={`/files/${f.id}`} className="file-row"><I name="file" /><span className="grow">{f.name}</span></Link>)}{!files.length && <p className="m">{waste.length ? "Add the waybill and the disposal paper." : "No papers yet."}</p>}</div>
+      </section>
       <div className="print-sign"><span>Vessel master</span><span>Received at {b.to.port}</span></div>
     </> : <Empty icon="ship" title="No units on this manifest yet">Add each skip, basket or container as it is packed.{can.sign && <div><PopLink m="add-unit" id={b.id} className="btn primary">Add a unit</PopLink></div>}</Empty>}
   </>;

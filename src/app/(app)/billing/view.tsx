@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { ViewData } from "@/data/views";
@@ -24,9 +25,9 @@ export function Billing(d: Data) {
     <div className="split">
       <div className="main">
         <section className="sec">
-          {d.state === "off" ? <><Head title="You pay nothing yet" /><p className="m">Loadline will cost {money(d.usual.amount, d.usual.currency)} a month for your whole company. We tell you before that starts, and you then get {plural(d.trialDays, "free day")} first.</p></>
-            : d.state === "free" ? <><Head title="Loadline is free for your company" /><p className="m">There is nothing to pay.</p></>
-            : <><Head title={late ? "Pay to carry on" : d.card ? "Pay ahead" : "Pay for Loadline"} /><p className="m">{d.state === "locked" ? "Everything is still here and can be opened. Recording starts again the moment you pay." : d.state === "due" ? `Your team can work as usual until ${dMonthYear(d.lockOn!)}.` : `A payment adds to what you already have, so paying early never loses a day.`}</p></>}
+          {d.state === "off" ? <><Head title="You pay nothing yet" /><p className="m">{APP_NAME} will cost {money(d.usual.amount, d.usual.currency)} a month for your whole company. We tell you before that starts, and you then get {plural(d.trialDays, "free day")} first.</p></>
+            : d.state === "free" ? <><Head title={`${APP_NAME} is free for your company`} /><p className="m">There is nothing to pay.</p></>
+            : <><Head title={late ? "Pay to carry on" : d.card ? "Pay ahead" : `Pay for ${APP_NAME}`} /><p className="m">{d.state === "locked" ? "Everything is still here and can be opened. Recording starts again the moment you pay." : d.state === "due" ? `Your team can work as usual until ${dMonthYear(d.lockOn!)}.` : `A payment adds to what you already have, so paying early never loses a day.`}</p></>}
           {pays && (d.ways.length ? <Pay d={d} /> : <p className="note yellow" style={{ marginTop: 14 }}>Online payment is not available right now. <a href="/contact">Write to us</a> to pay another way.</p>)}
         </section>
         <section className="sec-table"><Head title="Payments" />
@@ -60,7 +61,7 @@ function Back() {
         const r = await fetch("/api/billing/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reference }) }).catch(() => null), out = (await r?.json().catch(() => null)) as { status?: string; until?: string | null } | null;
         if (r?.status === 404) return setSay(null);
         if (out?.status === "paid") {
-          setSay({ tone: "green", text: `Thank you. Loadline is paid until ${dMonthYear(out.until!)}, and the receipt is below.` });
+          setSay({ tone: "green", text: `Thank you. ${APP_NAME} is paid until ${dMonthYear(out.until!)}, and the receipt is below.` });
           window.history.replaceState(null, "", "/billing");
           return void refresh();
         }
@@ -89,7 +90,7 @@ function Pay({ d }: { d: Data }) {
       {n === 1 && !d.card && <label className="check"><input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} /><span>Renew every month with this card<span className="s">{again ? `We charge ${money(way.amount, way.currency)} on the last day of each month you paid for, and write to you three days before. ${way.provider === "paystack" ? "Only a card can renew, not a transfer or USSD. " : ""}Stop it here at any time.` : "We write to you before the month ends, and you pay again yourself."}</span></span></label>}
       <div><div className="pay-sum"><span><b>{money(amount, way.currency)}</b><span className="s">{late ? "Recording is open again as soon as it is paid" : `Adds ${plural(n, "month")} after ${dMonthYear(d.until!)}`}</span></span><button className="btn primary" disabled={busy}>{busy ? "Opening" : `Pay with ${PROVIDERS[way.provider].name}`}</button></div>
         {error && <p className="error" role="alert" style={{ marginTop: 10 }}>{error}</p>}
-        <p className="s" style={{ marginTop: 12 }}>You enter your card on {PROVIDERS[way.provider].name}&rsquo;s own page. Loadline never sees the number.</p></div>
+        <p className="s" style={{ marginTop: 12 }}>You enter your card on {PROVIDERS[way.provider].name}&rsquo;s own page. {APP_NAME} never sees the number.</p></div>
     </form>
   );
 }
@@ -106,6 +107,6 @@ function Saved({ d }: { d: Data }) {
   return <section><Head title="Monthly renewal" />
     {d.card ? <><div className="with-i" style={{ marginTop: 4 }}><Icon name="card" size={18} /><b className="b5">{d.card.name}</b></div><p className="m" style={{ margin: "8px 0 12px" }}>{d.until && d.until >= local(new Date()).date ? `Charged ${money(d.card.next.amount, d.card.next.currency)} on ${dMonthYear(d.until)}.` : `The last charge did not go through. Pay here to use another card.`}</p><button className="btn" onClick={() => setAsk(true)}>Stop renewal</button></>
       : <p className="m">Off. Nothing is charged by itself. To switch it on, tick the renewal when you pay for a month.</p>}
-    {ask && <Pop title="Stop the monthly renewal?" onClose={() => setAsk(false)} foot={<><span className="error" role="alert">{error}</span><button className="btn" onClick={() => setAsk(false)}>Keep it</button><button className="btn primary" disabled={busy} onClick={stop}>Stop renewal</button></>}><div className="body"><p>{d.card?.name} is forgotten and not charged again. {d.until && `Loadline stays open until ${dMonthYear(d.until)}, and we write to you before it ends.`}</p></div></Pop>}
+    {ask && <Pop title="Stop the monthly renewal?" onClose={() => setAsk(false)} foot={<><span className="error" role="alert">{error}</span><button className="btn" onClick={() => setAsk(false)}>Keep it</button><button className="btn primary" disabled={busy} onClick={stop}>Stop renewal</button></>}><div className="body"><p>{d.card?.name} is forgotten and not charged again. {d.until && `${APP_NAME} stays open until ${dMonthYear(d.until)}, and we write to you before it ends.`}</p></div></Pop>}
   </section>;
 }

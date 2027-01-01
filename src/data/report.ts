@@ -2,10 +2,15 @@ import type { Session } from "@/lib/auth";
 import type { Currency, ReportKey } from "@/db/schema";
 import { can } from "@/lib/roles";
 import { today } from "@/lib/clock";
-import { daysOnHire, dueState, stockState } from "@/lib/calc";
+import { dueState, stockState } from "@/lib/calc";
+import { hireCost, lateCost, ratesNow } from "@/lib/hire";
 import { addDays, addMonths, daysBetween, dm, dMonth, dMonthYear, dmy, local, monthStart, wdm } from "@/lib/dates";
 import { convert, litres, money, num, plural, signed, tonnes, total, type ShowIn } from "@/lib/format";
-import { PARTS, REPORTS, type Part } from "@/lib/reports";
+import { PARTS, reportOf, reportsOf, type Part } from "@/lib/reports";
+import { APP_NAME } from "@/lib/app";
+import { words } from "@/lib/sides";
+import { rateOn } from "./rates";
+import { ahead, findings, getEquipment, runsOut, useOf } from "./finder";
 import { paginate, type Block, type Cell, type Report } from "@/lib/report-model";
 import { REASONS } from "@/components/steps";
 import { getAgo, getAgoServices, getAgoUses, getBackloads, getContractors, getRentals, getStock } from "./tables";
@@ -17,7 +22,7 @@ const isDay = (x: string | null) => !!x && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Num
 /** Reads the choices from an address. Anything odd falls back to this month. */
 export function readOptions(s: Session, get: (k: string) => string | null): ReportOptions & { period: string } {
   const on = today();
-  const report = (Object.hasOwn(REPORTS, get("report") ?? "") ? get("report") : "monthly") as ReportKey;
+  const report = reportsOf(s.side).find((k) => k === get("report")) ?? ("monthly" as ReportKey);
   let period = get("period") ?? "", from = monthStart(on), to = on;
   if (isDay(get("from")) && isDay(get("to"))) { period = "dates"; [from, to] = [get("from")!, get("to")!].sort() as [string, string]; }
   else if (period === "7d") from = addDays(on, -6);
@@ -26,12 +31,14 @@ export function readOptions(s: Session, get: (k: string) => string | null): Repo
   if (to > on) to = on;
   if (from > to) from = to;
   if (daysBetween(from, to) > 366) from = addDays(to, -366);
-  const parts = get("parts") === null ? REPORTS[report].parts : (get("parts")!.split(",").filter((p) => Object.hasOwn(PARTS, p)) as Part[]);
+  const parts = get("parts") === null ? reportOf(report, s.side).parts : (get("parts")!.split(",").filter((p) => Object.hasOwn(PARTS, p)) as Part[]);
   const site = s.sites.find((x) => String(x.id) === get("site"));
   const showIn = get("money") === "billed" ? "billed" : get("money") === "NGN" ? "NGN" : "USD";
   return { report, period, from, to, parts, siteId: site?.id ?? null, showIn, contractorId: Number(get("contractor")) || null };
 }
 
+/** Whether someone may have a part in a report. Money and backload are not for every role. */
+export const mayHave = (s: Session, p: Part) => s.side in PARTS[p] && (!["contractors", "ages", "open"].includes(p) || can(s.user.role, "Service charges", "View")) && (p !== "backload" || can(s.user.role, "Backload", "View"));
 /** "Mud tanks, 500 bbl, 4 off" becomes "Mud tanks, 4 off". */
 const brief = (name: string) => { const p = name.split(", "); return p.length > 2 ? `${p[0]}, ${p.at(-1)}` : name; };
 const COUNT = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
@@ -42,12 +49,12 @@ export function periodText(from: string, to: string) {
 }
 
 export async function buildReport(s: Session, o: ReportOptions): Promise<Report> {
-  const id = s.company.id, rate = s.company.fxRate, role = s.user.role, now = o.to >= today();
+  const id = s.company.id, rate = await rateOn(s, o.to), ours = s.side === "in", say = words(s.side), role = s.user.role, now = o.to >= today();
   const seeMoney = can(role, "Service charges", "View");
-  const has = (p: Part) => o.parts.includes(p) && (p !== "contractors" || seeMoney) && (p !== "backload" || can(role, "Backload", "View"));
+  const has = (p: Part) => o.parts.includes(p) && mayHave(s, p);
   // One subject gets every detail. A mix gets the short tables, so it stays on two pages.
   const full = o.parts.filter((p) => p !== "summary").length <= 1;
-  const [rentals, contractors, stock, ago, loads, services, uses] = await Promise.all([getRentals(id), getContractors(id), getStock(id), getAgo(id, s.company.agoMinimum), getBackloads(id), getAgoServices(id), getAgoUses(id)]);
+  const [rentals, contractors, stock, ago, loads, services, uses] = await Promise.all([getRentals(id, s.side), getContractors(id, s.side), getStock(id), getAgo(id, s.company.agoMinimum), getBackloads(id), getAgoServices(id), getAgoUses(id)]);
   const here = (x: number | null) => !o.siteId || x === o.siteId;
   const siteName = (x: number | null) => s.sites.find((y) => y.id === x)?.name ?? "";
   const conv = (minor: number, cur: Currency): [number, Currency] => (o.showIn === "billed" ? [minor, cur] : [Math.round(convert(minor, cur, o.showIn, rate) / 100) * 100, o.showIn]);
@@ -63,8 +70,8 @@ export async function buildReport(s: Session, o: ReportOptions): Promise<Report>
   const day = (d: string | null): Cell => (d ? { v: d.slice(0, 4) === o.to.slice(0, 4) ? dm(d) : dmy(d), on: d } : "");
 
   const hired = rentals.filter((r) => here(r.siteId) && r.startOn <= o.to && (!r.returnedOn || r.returnedOn >= o.from)).map((r) => {
-    const end = r.returnedOn && r.returnedOn < o.to ? r.returnedOn : o.to, days = daysOnHire(r.startOn, end), over = Math.max(0, daysBetween(r.endOn, end));
-    return { ...r, days, over, cost: days * r.dayRate, extra: over * r.dayRate, open: !r.returnedOn || r.returnedOn > o.to };
+    const all = hireCost(r, o.to), past = lateCost(r, o.to);
+    return { ...r, dayRate: ratesNow(r, o.to).dayRate, days: all.days, over: past.days, cost: all.cost, extra: past.cost, open: !r.returnedOn || r.returnedOn > o.to };
   });
   const open = hired.filter((r) => r.open), late = hired.filter((r) => r.over > 0), charging = late.filter((r) => r.open);
   const cost = (rows: typeof hired, k: "cost" | "extra" | "dayRate", bold?: boolean) => sum(rows.map((r) => ({ minor: r[k], currency: r.currency })), bold);
@@ -80,17 +87,17 @@ export async function buildReport(s: Session, o: ReportOptions): Promise<Report>
   if (has("summary")) {
     if (o.parts.includes("rentals") || !full) {
       const what = late.length === 1 ? "item" : "items", still = charging.length;
-      const text1 = !late.length ? `Nothing ${now ? "is" : "was"} past its off-hire date.` : seeMoney ? `Late off-hire ${now ? "has cost" : "had cost"} ${text(cost(late, "extra"))} ${now ? "so far" : `by ${dMonth(o.to)}`}.` : `${COUNT[late.length] ?? num(late.length)} ${what} went past the off-hire date.`;
+      const text1 = !late.length ? `Nothing ${now ? "is" : "was"} past its off-hire date.` : seeMoney ? `${ours ? `Late off-hire ${now ? "has cost" : "had cost"}` : `Days past the off-hire date ${now ? "have come to" : "had come to"}`} ${text(cost(late, "extra"))} ${now ? "so far" : `by ${dMonth(o.to)}`}.` : `${COUNT[late.length] ?? num(late.length)} ${what} went past the off-hire date.`;
       const text2 = still ? ` ${COUNT[still] ?? num(still)} item${still === 1 ? "" : "s"} ${now ? (still === 1 ? "is" : "are") : still === 1 ? "was" : "were"} still charging${seeMoney ? ` ${text(cost(charging, "dayRate"))} a day` : ""}.` : "";
       front.push({ k: "lead", text: text1 + text2 });
     }
     const items: { label: string; cell: Cell }[] = [];
     if (has("rentals")) {
-      if (seeMoney) items.push({ label: "Rentals to date", cell: cost(open, "cost") });
+      if (seeMoney) items.push({ label: "Hires to date", cell: cost(open, "cost") });
       if (full || !seeMoney) items.push({ label: "Items on hire", cell: count(open.length) });
-      if (full && seeMoney) items.push({ label: "Running cost a day", cell: cost(open, "dayRate") }, { label: "Late off-hire", cell: cost(late, "extra") });
+      if (full && seeMoney) items.push({ label: ours ? "Running cost a day" : "Income a day", cell: cost(open, "dayRate") }, { label: ours ? "Late off-hire" : "Past off-hire", cell: cost(late, "extra") });
     }
-    if (has("contractors")) items.push({ label: now ? "Owed to contractors" : "Owed to contractors today", cell: balance });
+    if (has("contractors")) items.push({ label: `${ours ? "Owed to contractors" : "Owed to you"}${now ? "" : " today"}`, cell: balance });
     if (has("ago")) items.push({ label: "AGO used", cell: { v: litres(used), n: used, f: "number" } });
     if (has("backload")) items.push({ label: "Units backloaded", cell: count(units.length) });
     if (items.length) front.push({ k: "figures", items });
@@ -134,10 +141,10 @@ export async function buildReport(s: Session, o: ReportOptions): Promise<Report>
     }
   }
   if (has("rentals")) {
-    if (late.length || full) front.push({ k: "table", title: "Past off-hire", empty: "Nothing is past its off-hire date.", cols: [{ h: "Equipment", w: seeMoney ? 34 : 44 }, { h: "Contractor", w: seeMoney ? 30 : 40 }, { h: "Days over", w: 16, r: true }, ...(seeMoney ? [{ h: "Extra cost", w: 20, r: true }] : [])],
+    if (late.length || full) front.push({ k: "table", title: "Past off-hire", empty: "Nothing is past its off-hire date.", cols: [{ h: "Equipment", w: seeMoney ? 34 : 44 }, { h: say.party, w: seeMoney ? 30 : 40 }, { h: "Days over", w: 16, r: true }, ...(seeMoney ? [{ h: ours ? "Extra cost" : "Comes to", w: 20, r: true }] : [])],
       rows: late.map((r) => [{ v: brief(r.name), bold: true }, r.contractor, count(r.over), ...(seeMoney ? [cash(r.extra, r.currency)] : [])]),
       total: late.length ? [{ v: "Total", bold: true }, "", count(late.reduce((n, r) => n + r.over, 0)), ...(seeMoney ? [cost(late, "extra", true)] : [])] : undefined });
-    back.push({ k: "table", title: "Every item on hire", dense: true, empty: "Nothing was on hire in this period.", cols: [{ h: "Equipment", w: seeMoney ? 25 : 32 }, { h: "Contractor", w: seeMoney ? 21 : 26 }, { h: "Start", w: 11 }, { h: "Off-hire", w: 13 }, { h: "Days", w: seeMoney ? 7 : 18, r: true }, ...(seeMoney ? [{ h: "A day", w: 11, r: true }, { h: "Cost", w: 13, r: true }] : [])],
+    back.push({ k: "table", title: "Every item on hire", dense: true, empty: "Nothing was on hire in this period.", cols: [{ h: "Equipment", w: seeMoney ? 25 : 32 }, { h: say.party, w: seeMoney ? 21 : 26 }, { h: "Start", w: 11 }, { h: "Off-hire", w: 13 }, { h: "Days", w: seeMoney ? 7 : 18, r: true }, ...(seeMoney ? [{ h: "A day", w: 11, r: true }, { h: "Cost", w: 13, r: true }] : [])],
       rows: hired.map((r) => [r.open ? r.name : `${r.name} (back)`, r.contractor, day(r.startOn), day(r.returnedOn ?? r.endOn), count(r.days), ...(seeMoney ? [cash(r.dayRate, r.currency), cash(r.cost, r.currency)] : [])]),
       total: hired.length && seeMoney ? ["Total", "", "", "", "", cost(open, "dayRate", true), cost(hired, "cost", true)] : undefined });
   }
@@ -156,21 +163,58 @@ export async function buildReport(s: Session, o: ReportOptions): Promise<Report>
     if (full) front.push({ k: "figures", items: [{ label: "Loads", cell: count(gone.length) }, { label: "Units returned", cell: count(units.length) }, { label: "Weight", cell: weight(kg) }, { label: "Not received", cell: count(units.filter((l) => l.missing).length) }] });
     (full ? front : back).push({ k: "table", title: "Backload by reason", dense: true, empty: "Nothing was backloaded in this period.", cols: [{ h: "Reason", w: 40 }, { h: "Units", w: 30, r: true }, { h: "Weight", w: 30, r: true }],
       rows: REASONS.map(([r]) => ({ r, own: units.filter((l) => l.reason === r) })).filter((x) => x.own.length).map(({ r, own }) => [r, count(own.length), weight(own.reduce((n, l) => n + l.kg, 0))]), total: units.length ? ["Total", count(units.length, true), weight(kg, true)] : undefined });
+    const waste = units.filter((l) => l.reason === "Waste" && !l.missing);
+    if (full && waste.length) back.push({ k: "table", title: "Where the waste went", dense: true, empty: "", cols: [{ h: "Load", w: 12 }, { h: "Unit", w: 15 }, { h: "Contents", w: 25 }, { h: "Weight", w: 10, r: true }, { h: "Taken away by", w: 18 }, { h: "On", w: 8 }, { h: "Paper", w: 12, r: true }],
+      rows: waste.map((l) => [l.b.number, l.unitNo, l.contents, weight(l.kg), l.disposal?.by ?? (l.b.status === "received" ? "At the yard" : "On its way"), l.disposal ? day(l.disposal.on) : "", l.disposal?.paper ?? ""]) });
     if (full) back.push({ k: "table", title: "Every unit", dense: true, empty: "", cols: [{ h: "Load", w: 11 }, { h: "Sailed", w: 10 }, { h: "Unit", w: 14 }, { h: "Contents", w: 27 }, { h: "Reason", w: 10 }, { h: "Weight", w: 10, r: true }, { h: "Outcome", w: 18, r: true }],
       rows: units.map((l) => [l.b.number, day(l.b.sailOn), l.unitNo, l.contents, l.reason, weight(l.kg), l.missing ? "Not received" : l.outcome ?? (l.b.status === "received" ? "Received" : "On its way")]) });
   }
-  const statements: Block[][] = [];
+  const statements: Block[][] = [], certified = ours ? "Certified" : "Invoiced";
   if (has("contractors")) {
     if (full) for (const c of owed) {
       const d = dueState(c.balance, c.next?.dueOn ?? null, today());
-      const lead = !c.next ? `${c.name} is fully paid.` : `${c.name} is owed ${text(cash(c.balance, c.currency))}. ${d.key === "late" ? `Invoice ${c.next.number ?? c.next.period} is ${plural(d.days, "day")} late` : `The next payment is due on ${dMonth(c.next.dueOn)}`}.`;
-      const before = c.openingCertified || c.openingPaid ? [["Before Loadline", "", "", cash(c.openingCertified, c.currency), cash(c.openingPaid, c.currency), cash(c.openingCertified - c.openingPaid, c.currency)] as Cell[]] : [];
-      statements.push([{ k: "lead", text: lead }, { k: "figures", items: [{ label: "Contract", cell: c.contractNo }, ...(c.contractValue ? [{ label: "Contract value", cell: cash(c.contractValue, c.currency) }] : []), { label: "Certified", cell: cash(c.certified, c.currency) }, { label: "Paid", cell: cash(c.paid, c.currency) }, { label: "Balance", cell: cash(c.balance, c.currency) }] },
-        { k: "table", title: "Invoices", dense: true, empty: "No invoices yet.", cols: [{ h: "Invoice", w: 18 }, { h: "For", w: 19 }, { h: "Due", w: 12 }, { h: "Certified", w: 17, r: true }, { h: "Paid", w: 17, r: true }, { h: "Balance", w: 17, r: true }],
+      const lead = !c.next ? `${c.name} ${ours ? "is fully paid" : "has paid everything"}.` : `${c.name} ${ours ? "is owed" : "owes"} ${text(cash(c.balance, c.currency))}. ${d.key === "late" ? `Invoice ${c.next.number ?? c.next.period} is ${plural(d.days, "day")} late` : `The next payment is due on ${dMonth(c.next.dueOn)}`}.`;
+      const before = c.openingCertified || c.openingPaid ? [[`Before ${APP_NAME}`, "", "", cash(c.openingCertified, c.currency), cash(c.openingPaid, c.currency), cash(c.openingCertified - c.openingPaid, c.currency)] as Cell[]] : [];
+      statements.push([{ k: "lead", text: lead }, { k: "figures", items: [{ label: "Contract", cell: c.contractNo }, ...(c.contractValue ? [{ label: "Contract value", cell: cash(c.contractValue, c.currency) }] : []), { label: certified, cell: cash(c.certified, c.currency) }, { label: "Paid", cell: cash(c.paid, c.currency) }, { label: "Balance", cell: cash(c.balance, c.currency) }] },
+        { k: "table", title: "Invoices", dense: true, empty: "No invoices yet.", cols: [{ h: "Invoice", w: 18 }, { h: "For", w: 19 }, { h: "Due", w: 12 }, { h: certified, w: 17, r: true }, { h: "Paid", w: 17, r: true }, { h: "Balance", w: 17, r: true }],
           rows: [...before, ...c.invoices.map((i): Cell[] => [i.number ?? "No number", i.period, day(i.dueOn), cash(i.amount, c.currency), cash(i.paid, c.currency), cash(i.balance, c.currency)])], total: ["Total", "", "", cash(c.certified, c.currency, true), cash(c.paid, c.currency, true), cash(c.balance, c.currency, true)] }]);
-    } else back.push({ k: "table", title: now ? "Contractor balances" : "Contractor balances today", dense: true, empty: "No contractors yet.", cols: [{ h: "Contractor", w: 30 }, { h: "Certified", w: 19, r: true }, { h: "Paid", w: 19, r: true }, { h: "Balance", w: 19, r: true }, { h: "Due", w: 13, r: true }],
+    } else back.push({ k: "table", title: `${say.party} balances${now ? "" : " today"}`, dense: true, empty: `No ${say.parties.toLowerCase()} yet.`, cols: [{ h: say.party, w: 30 }, { h: certified, w: 19, r: true }, { h: "Paid", w: 19, r: true }, { h: "Balance", w: 19, r: true }, { h: "Due", w: 13, r: true }],
       rows: owed.map((c) => [c.name, cash(c.certified, c.currency), cash(c.paid, c.currency), cash(c.balance, c.currency), c.next ? day(c.next.dueOn) : "Settled"]),
       total: ["Total", sum(owed.map((c) => ({ minor: c.certified, currency: c.currency })), true), sum(owed.map((c) => ({ minor: c.paid, currency: c.currency })), true), sum(owed.map((c) => ({ minor: c.balance, currency: c.currency })), true), ""] });
+  }
+  if (has("use")) {
+    const gear = (await getEquipment(id)).filter((e) => (!e.retiredAt || local(e.retiredAt).date >= o.from) && (!e.boughtOn || e.boughtOn <= o.to)), rows = gear.map((e) => ({ e, u: useOf(e, rentals, o.from, o.to) })).sort((a, b) => b.u.pct - a.u.pct);
+    const whole = rows.reduce((n, x) => n + x.u.whole, 0), busy = rows.reduce((n, x) => n + x.u.earning, 0);
+    if (full) front.push({ k: "figures", items: [{ label: "Items", cell: count(rows.length) }, { label: "Days on hire", cell: count(busy) }, { label: "Days idle", cell: count(whole - busy) }, { label: "On hire", cell: whole ? `${Math.round((busy / whole) * 100)}%` : "0%" }] });
+    (full ? front : back).push({ k: "table", title: "Equipment use", dense: true, empty: "No equipment yet.", cols: [{ h: "Item", w: seeMoney ? 32 : 44 }, { h: "Code", w: 13 }, { h: "Days on hire", w: 14, r: true }, { h: "Days idle", w: 12, r: true }, { h: "On hire", w: seeMoney ? 11 : 17, r: true }, ...(seeMoney ? [{ h: "Income", w: 18, r: true }] : [])],
+      rows: rows.map(({ e, u }) => [e.name, e.code, count(u.earning), count(u.idle), `${u.pct}%`, ...(seeMoney ? [cash(u.income, e.currency)] : [])]), total: rows.length ? ["Total", "", count(busy, true), count(whole - busy, true), whole ? `${Math.round((busy / whole) * 100)}%` : "", ...(seeMoney ? [sum(rows.map(({ e, u }) => ({ minor: u.income, currency: e.currency })), true)] : [])] : undefined });
+  }
+  if (has("ages")) {
+    // Always as it stands today: what was unpaid on an earlier day is not kept.
+    const on = today(), ages = [["Not due", -1e9, 0], ["1 to 30 days", 1, 30], ["31 to 60", 31, 60], ["61 to 90", 61, 90], ["Over 90", 91, 1e9]] as const, left = owed.map((c) => ({ c, open: c.invoices.filter((i) => i.balance > 0).map((i) => ({ i, late: daysBetween(i.dueOn, on) })) })).filter((x) => x.open.length);
+    const at = (x: (typeof left)[number], [, a, z]: (typeof ages)[number]) => x.open.filter((y) => y.late >= a && y.late <= z).reduce((n, y) => n + y.i.balance, 0), all = (x: (typeof left)[number]) => x.open.reduce((n, y) => n + y.i.balance, 0);
+    front.push({ k: "table", title: `${ours ? "What you owe" : "What you are owed"} today, by days late`, dense: true, empty: "Nothing is unpaid.", cols: [{ h: say.party, w: 24 }, ...ages.map(([h]) => ({ h, w: 12, r: true })), { h: "Total", w: 16, r: true }],
+      rows: left.map((x) => [x.c.name, ...ages.map((a) => (at(x, a) ? cash(at(x, a), x.c.currency) : "")), cash(all(x), x.c.currency, true)]), total: left.length ? ["Total", ...ages.map((a) => sum(left.map((x) => ({ minor: at(x, a), currency: x.c.currency })), true)), sum(left.map((x) => ({ minor: all(x), currency: x.c.currency })), true)] : undefined });
+    back.push({ k: "table", title: `Unpaid ${say.bills.toLowerCase()}`, dense: true, empty: "Nothing is unpaid.", cols: [{ h: say.party, w: 28 }, { h: say.bill, w: 18 }, { h: "Due", w: 14 }, { h: ours ? "Disputed" : "Promised", w: 16 }, { h: "Days late", w: 10, r: true }, { h: "Balance", w: 14, r: true }],
+      rows: left.flatMap((x) => x.open.map((y) => ({ ...y, c: x.c }))).sort((a, b) => b.late - a.late).map(({ i, late, c }) => [c.name, i.number ?? i.period, day(i.dueOn), ours ? (i.dispute?.state === "open" ? "Yes" : "") : day(i.promisedOn), late > 0 ? count(late) : "", cash(i.balance, c.currency)]) });
+  }
+  if (has("open")) {
+    const tips = await findings(s);
+    (o.parts.includes("ages") || full ? front : back).push({ k: "table", title: "On no invoice yet", dense: true, empty: "Everything is billed.", cols: [{ h: "What", w: 50 }, { h: say.party, w: 30 }, { h: "Amount", w: 20, r: true }], rows: tips.map((t) => [t.title, t.who, cash(t.amount, t.currency)]), total: tips.length ? ["Total", "", sum(tips.map((t) => ({ minor: t.amount, currency: t.currency })), true)] : undefined });
+  }
+  if (has("ahead")) {
+    const on = today(), months = ahead(rentals.filter((r) => here(r.siteId)), on), counted = rentals.filter((r) => here(r.siteId) && !r.returnedOn && !r.cancelledAt).length, some = months.some((m) => m.hires);
+    if (seeMoney) {
+      front.push({ k: "table", title: ours ? "Likely hire bill" : "Likely hire income", empty: "Nothing is on hire, so there is nothing to work out.", cols: [{ h: "Month", w: 34 }, { h: "Hires", w: 16, r: true }, { h: "Up to today", w: 25, r: true }, { h: "Whole month", w: 25, r: true }],
+        rows: some ? months.map((m, n) => [{ v: dMonthYear(m.month).split(" ").slice(1).join(" "), bold: true }, count(m.hires), n ? "" : sum(m.cost.map((c) => ({ minor: c.sure, currency: c.currency }))), sum(m.cost.map((c) => ({ minor: c.amount, currency: c.currency })), true)]) : [] });
+      if (some) front.push({ k: "note", text: `Worked out on ${dMonthYear(on)} from the ${plural(counted, "hire")} on record. Each one counts at its own day rates until its planned off-hire date. A hire that is late already counts to the end of the month. New hires are not in it.` });
+    }
+    if (ours && can(role, "Inventory", "View")) {
+      const out = (await runsOut(id, on)).filter((x) => here(x.siteId));
+      front.push({ k: "table", title: "Stock that runs out within 90 days", dense: true, empty: "Nothing, or too little was issued in the last 30 days to say.", cols: [{ h: "Material", w: 32 }, { h: "Site", w: 20 }, { h: "On hand", w: 14, r: true }, { h: "A week", w: 12, r: true }, { h: "Runs out", w: 22, r: true }], rows: out.map((x) => [x.name, siteName(x.siteId), count(x.onHand), { v: num(x.perWeek, 1), n: x.perWeek, f: "number" }, { v: dMonthYear(x.on), on: x.on }]) });
+      if (out.length) front.push({ k: "note", text: "Goes by what was issued in the last 30 days. A material needs at least three movements to be listed." });
+    }
+    if (ours && can(role, "AGO tracker", "View")) front.push({ k: "table", title: "AGO", dense: true, empty: "No AGO is recorded.", cols: [{ h: "Site", w: 30 }, { h: "In the tanks", w: 20, r: true }, { h: "Used a day", w: 20, r: true }, { h: "Reaches the minimum", w: 30, r: true }], rows: fields.filter((a) => a.tanks.length).map((a) => [a.site.name, count(a.litres), a.average ? count(Math.round(a.average)) : "Too little data", a.minimumOn ? { v: a.minimumOn <= on ? "Now" : dMonthYear(a.minimumOn), on: a.minimumOn } : ""]) });
   }
   if (has("activity")) {
     const rows = await listActivity(s, o.from, o.to);
@@ -178,13 +222,13 @@ export async function buildReport(s: Session, o: ReportOptions): Promise<Report>
       rows: rows.map((a) => { const l = local(a.at); return [`${dm(l.date)}, ${l.time}`, a.who, a.sub ? `${a.title}, ${a.sub}` : a.title, a.before ?? "", a.after ?? ""]; }) });
   }
 
-  const moneyShown = seeMoney && (has("rentals") || has("contractors") || has("summary"));
-  const mixed = o.showIn !== "billed" && moneyShown && [...hired.map((r) => r.currency), ...(has("contractors") ? owed.map((c) => c.currency) : [])].some((c) => c !== o.showIn);
-  const note: Block[] = mixed ? [{ k: "note", text: o.showIn === "USD" ? `Naira amounts are shown in dollars at ₦${num(rate, 2)} to $1.` : `Dollar amounts are shown in naira at ₦${num(rate, 2)} to $1.` }] : [];
+  const moneyShown = seeMoney && (["rentals", "contractors", "summary", "use", "ages", "open", "ahead"] as const).some(has);
+  const mixed = o.showIn !== "billed" && moneyShown && [...hired.map((r) => r.currency), ...(has("contractors") || has("ages") || has("open") ? owed.map((c) => c.currency) : [])].some((c) => c !== o.showIn);
+  const note: Block[] = mixed ? [{ k: "note", text: o.showIn === "USD" ? `Naira amounts are shown in dollars at ₦${num(rate, 2)} to $1, the rate of ${dMonthYear(o.to)}.` : `Dollar amounts are shown in naira at ₦${num(rate, 2)} to $1, the rate of ${dMonthYear(o.to)}.` }] : [];
   const sections = statements.length ? statements.map((x) => [...x, ...note]) : full ? [[...front, ...back, ...note]] : front.length ? [[...front, ...note], back] : [[...back, ...note]];
   const only = o.parts.length === 1 && o.parts[0] === "activity";
   return {
-    report: o.report, title: only ? "Activity log" : REPORTS[o.report].title, company: s.company.name,
+    report: o.report, title: only ? "Activity log" : reportOf(o.report, s.side).title, company: s.company.name,
     place: o.siteId ? siteName(o.siteId) : o.contractorId && statements.length ? owed[0]?.name ?? s.company.field : s.company.field, period: periodText(o.from, o.to), pages: paginate(sections),
   };
 }

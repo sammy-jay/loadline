@@ -12,6 +12,6 @@ export function lineOutcome(l: Line, ctx: { from: string; to: string; stock: { i
   }
   if (l.reason === "Repair" && l.quantity && l.fromStockId) return `${num(l.quantity)} off ${ctx.from} until fixed`;
   const r = ctx.rentals.find((x) => x.id === l.rentalId);
-  if (l.reason === "Off-hire" && r) return `Ends rental ${r.code}`;
+  if (l.reason === "Off-hire" && r) return `Ends hire ${r.code}`;
   return "No change to your stock";
 }

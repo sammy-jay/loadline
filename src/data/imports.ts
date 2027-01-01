@@ -17,7 +17,7 @@ export async function getImport(companyId: number, id: number) {
 }
 export async function checkedImport(companyId: number, im: ImportRow) {
   const world = await importWorld(await getDb(), companyId, im);
-  // Rows that are already in Loadline are finished with.
+  // Rows that are already in the app are finished with.
   const done = new Set((im.fixes._done?.rows ?? "").split(",").filter(Boolean).map(Number));
   return { world, rows: checkRows(im.kind, im.rows, im.mapping, im.fixes, world).filter((r) => !done.has(r.row)) };
 }

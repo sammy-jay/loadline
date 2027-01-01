@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useUnsaved } from "@/components/draft";
@@ -14,7 +15,7 @@ import { OwnerTop } from "@/owner/ui/shell";
 import type { ViewOf } from "@/owner/views";
 
 type Data = ViewOf<"company">;
-export function Company({ c, bill, week, people, sites, note, log, bytes, use }: Data) {
+export function Company({ c, kind, closing, bill, week, people, sites, note, log, ai, bytes, use }: Data) {
   const { act, toast, shell: { today } } = useOwner(), [id, pick] = useChoice<string>("person", ""), [ask, setAsk] = useState<"" | "pause" | "delete">(""), [busy, setBusy] = useState(false);
   const paused = c.state === "paused", all = people.map((u) => ({ ...u, companyId: c.id, company: c.name, paused })), sel = all.find((u) => String(u.id) === id);
   const here = all.filter((u) => u.status !== "removed"), gone = all.length - here.length;
@@ -22,11 +23,13 @@ export function Company({ c, bill, week, people, sites, note, log, bytes, use }:
   return <>
     <OwnerTop title={c.name} sub={<StatePill state={c.state} />} crumb={["Companies", "/owner/companies"]}>{paused ? <button className="btn primary" disabled={busy} onClick={resume}>Give access back</button> : <button className="btn" onClick={() => setAsk("pause")}><Icon name="pause" size={14} />Pause access</button>}</OwnerTop>
     {paused && <section className="strip" style={{ background: "#fdeeec" }}><I name="pause" tone="red" /><p><b>Nobody at {c.name} can sign in.</b> {c.pausedWhy ? `They see this reason: ${c.pausedWhy}` : "They see that access is paused, without a reason."}</p></section>}
+    {closing && <section className="strip"><I name="alert" tone="dark-yellow" /><p><b>{c.name} asked to close its account on {dMonthYear(local(closing).date)}.</b> Speak to them first. Then pause access and delete the company below.</p></section>}
     {!paused && !c.admins && c.state !== "invited" && <section className="strip"><I name="alert" tone="dark-yellow" /><p><b>No super admin.</b> Pick someone below and make them one, so they can invite people and change settings.</p></section>}
     <section className="kpis">
       <Kpi label="People" value={num(c.people)} note={c.online ? `${c.online} online now` : ""} />
       <Kpi label="Changes recorded" value={num(c.changes)} note={`${num(week)} in the last week`} />
       <Kpi label="Space for files" value={fileSize(bytes)} />
+      {ai !== null && <Kpi label="Assistant this month" value={`$${(ai / 1e6).toFixed(2)}`} />}
       <Kpi label="With you since" value={dm(local(c.createdAt).date)} note={local(c.createdAt).date.slice(0, 4)} />
     </section>
     <div className="split">
@@ -37,12 +40,12 @@ export function Company({ c, bill, week, people, sites, note, log, bytes, use }:
             <tbody>{[...here, ...all.filter((u) => u.status === "removed")].map((u) => <PickRow key={u.id} on={u.id === sel?.id} onPick={() => pick(u.id === sel?.id ? "" : String(u.id))}><th className="t"><button className="row-btn plain" onClick={() => pick(u.id === sel?.id ? "" : String(u.id))}><Who u={u} more={u.role} /></button></th><td>{u.role}</td><td className="r v2 s-in"><LastSeen at={u.lastActiveAt} online={u.online} /></td><td className="r v1"><UserPill status={u.status} /></td></PickRow>)}</tbody></table></div> : <Empty icon="team" title="Nobody here" />}
         </section>
         <CompanyBilling c={c} bill={bill} />
-        <section className="sec"><Head title="What they keep in Loadline" /><p className="m">How many of each. What is in them stays between the company and its people.</p>
+        <section className="sec"><Head title={`What they keep in ${APP_NAME}`} /><p className="m">How many of each. What is in them stays between the company and its people.</p>
           <dl className="own-use">{use.map((u) => <div key={u.label}><dt>{u.label}</dt><dd className={u.n ? undefined : "m"}>{u.n ? num(u.n) : "None"}</dd></div>)}</dl></section>
         <Danger c={c} onDelete={() => setAsk("delete")} />
       </div>
       {sel ? <PersonSide key={sel.id} u={sel} here onClose={() => pick("")} /> : <aside className="aside">
-        <section><Head title="About" /><KV k="Field">{c.field}</KV><KV k="Sites">{sites.length ? sites.map((s) => s.name).join(", ") : "None"}</KV><KV k="Joined">{dMonthYear(local(c.createdAt).date)}</KV><KV k="Last seen"><LastSeen at={c.lastAt} online={!!c.online} /></KV></section>
+        <section><Head title="About" /><KV k="What it does">{{ operator: "Runs fields", service: "Hires out equipment", both: "Both" }[kind]}</KV><KV k="Field">{c.field}</KV><KV k="Sites">{sites.length ? sites.map((s) => s.name).join(", ") : "None"}</KV><KV k="Joined">{dMonthYear(local(c.createdAt).date)}</KV><KV k="Last seen"><LastSeen at={c.lastAt} online={!!c.online} /></KV></section>
         <Note key={c.id} id={c.id} note={note} />
         <section><Head title="Done by owners" />{log.map((x) => { const at = local(x.at); return <Log key={x.id} when={at.date === today ? at.time : dm(at.date)}>{x.title}<div className="s">{x.who}</div></Log>; })}{!log.length && <p className="m">Nothing yet.</p>}</section>
       </aside>}

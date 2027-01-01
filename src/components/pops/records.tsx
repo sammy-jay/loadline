@@ -11,7 +11,8 @@ import { kept } from "@/lib/offline";
 import { dayNumber, dmy, local, monthName, parseDate, wdm, weekday, weekdayShort } from "@/lib/dates";
 import { fileSize, plural } from "@/lib/format";
 import { EVERY, nextRun, type Every } from "@/lib/schedule";
-import { REPORT_KEYS, REPORTS } from "@/lib/reports";
+import { reportOf, reportsOf } from "@/lib/reports";
+import { roleName, words } from "@/lib/sides";
 import { ROLES } from "@/lib/roles";
 import type { ActivityRow } from "@/data/tables";
 import type { ReportKey, Role } from "@/db/schema";
@@ -94,10 +95,10 @@ export function Alerts() {
 
 type Detail = Omit<ActivityRow, "at"> & { at: string; undo: string | null; history: { at: string; who: string; text: string }[] };
 const HOME: Partial<Record<NonNullable<ActivityRow["entity"]>, [string, (id: number) => string]>> = {
-  rental: ["Open rental", (x) => `/rentals?id=${x}`], stock: ["Open material", (x) => `/inventory?id=${x}`], backload: ["Open backload", (x) => `/backload/${x}`], contractor: ["Open contractor", (x) => `/contractors/${x}`],
+  rental: ["Open hire", (x) => `/rentals?id=${x}`], stock: ["Open material", (x) => `/inventory?id=${x}`], backload: ["Open backload", (x) => `/backload/${x}`], contractor: ["Open", (x) => `/contractors/${x}`],
   file: ["Open file", (x) => `/files/${x}`], ago: ["Open AGO tracker", () => "/ago"], settings: ["Open settings", () => "/settings"], user: ["Open team", () => "/team"], import: ["Open import", (x) => `/import/${x}/done`],
 };
-const THING: Record<string, string> = { rental: "this rental", stock: "this material", backload: "this backload", contractor: "this contractor", file: "this file", ago: "this tank", user: "this person", settings: "the settings", import: "this import", invoice: "this invoice" };
+const THING: Record<string, string> = { rental: "this hire", stock: "this material", backload: "this backload", contractor: "this contractor", file: "this file", ago: "this tank", user: "this person", settings: "the settings", import: "this import", invoice: "this invoice" };
 export function ActivityDetail({ id }: { id: number }) {
   const { act } = useLive();
   const [d, setD] = useState<Detail | null>(null);
@@ -105,14 +106,14 @@ export function ActivityDetail({ id }: { id: number }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => { fetch(`/api/activity/${id}`).then(async (r) => (r.ok ? setD(await r.json()) : setError((await r.json()).error))).catch(() => setError("The details need a connection")); }, [id]);
   const rows = d?.detail.rows ?? (d && (d.before || d.after) ? [{ what: d.title.replace(/ changed$/, ""), before: d.before ?? "Nothing", after: d.after ?? "Nothing" }] : []);
-  const home = d?.entity ? HOME[d.entity] : undefined;
+  const home = d?.entity ? HOME[d.entity] : undefined, party = words(useRefs().side).party.toLowerCase();
   const stamp = (x: string) => { const l = local(x); return `${wdm(l.date)}, ${l.time}`; };
   return (
     <Pop title={d?.title ?? "Details"} sub={d ? d.detail.recordSub ?? d.sub : undefined} width={560} foot={<>
       <span className="error" role="alert">{d ? error : ""}</span>
       <button className="btn" onClick={closePop}>Close</button>
       {d?.undo && <button className="btn" disabled={busy} onClick={async () => { setBusy(true); const out = await act("activity.undo", { id }, { done: "Put back" }); setBusy(false); if (out.ok) closePop(); else setError(out.error); }}>{d.undo}</button>}
-      {d && home && <Link className="btn primary" href={home[1](d.entityId ?? 0)}>{home[0]}</Link>}
+      {d && home && <Link className="btn primary" href={home[1](d.entityId ?? 0)}>{d.entity === "contractor" ? `Open ${party}` : home[0]}</Link>}
     </>}>
       <div className="body">
         {!d && <p className={error ? "error" : "m"}>{error || "Loading"}</p>}
@@ -122,7 +123,7 @@ export function ActivityDetail({ id }: { id: number }) {
             <tbody>{rows.map((r) => <tr key={r.what}><th className="t"><b>{r.what}</b></th><td className="ln" data-l="Before">{r.before}</td><td className="ln" data-l="After"><b>{r.after}</b></td></tr>)}</tbody></table></div>}
           <div className="grid2"><div><div style={{ fontWeight: 500 }}>Changed by</div><div className="s">{[d.who, d.whoSub].filter(Boolean).join(", ")}</div></div><div><div style={{ fontWeight: 500 }}>When</div><div className="s">{(() => { const l = local(d.at); return `${weekdayShort(l.date)} ${dmy(l.date)}, ${l.time}`; })()}</div></div></div>
           {d.detail.reason && <div className="note" style={{ padding: "14px 16px" }}><div style={{ fontWeight: 500 }}>Reason given</div><div className="s">{d.detail.reason}</div></div>}
-          {d.history.length > 0 && <div><h3 style={{ margin: "0 0 4px", fontSize: 12, fontWeight: 600 }}>Everything that happened to {THING[d.entity ?? "settings"]}</h3><div className="scroll"><table className="tbl end fits rows" style={{ "--h": "56px" } as never}>
+          {d.history.length > 0 && <div><h3 style={{ margin: "0 0 4px", fontSize: 12, fontWeight: 600 }}>Everything that happened to {d.entity === "contractor" ? `this ${party}` : THING[d.entity ?? "settings"]}</h3><div className="scroll"><table className="tbl end fits rows" style={{ "--h": "56px" } as never}>
             <thead><tr><th style={{ width: "30%" }}>When</th><th style={{ width: "28%" }}>Who</th><th style={{ width: "42%" }}>What</th></tr></thead>
             <tbody>{d.history.map((h, n) => <tr key={n}><th>{stamp(h.at)}</th><td>{h.who}</td><td className="t">{h.text}<span className="ph">{h.who}, {stamp(h.at)}</span></td></tr>)}</tbody></table></div></div>}
         </>}
@@ -143,9 +144,9 @@ export function ScheduleReport({ to, id }: { to?: ReportKey; id?: number }) {
   if (id && !old) return <Gone what="schedule" />;
   return (
     <PopForm title={old ? "Change this schedule" : "Schedule a report"} sub="It is made from the latest records each time" submit="Save schedule"
-      extra={old && <button type="button" className="btn danger" onClick={async () => { const out = await act("report.unschedule", { id: old.id }, { done: `${REPORTS[old.report].title} is no longer sent` }); if (out.ok) closePop(); }}>Stop sending it</button>}
+      extra={old && <button type="button" className="btn danger" onClick={async () => { const out = await act("report.unschedule", { id: old.id }, { done: `${reportOf(old.report, old.side).title} is no longer sent` }); if (out.ok) closePop(); }}>Stop sending it</button>}
       run={() => act("report.schedule", { id: old?.id, report: f.report, every: f.every, time: f.time, recipients: f.recipients.split(/[,;\s]+/).filter(Boolean), formats: (["PDF", "Excel"] as const).filter((x) => f[x]) }, { done: "Schedule saved", ...(was ? { was: { every: was.every, time: was.time, recipients: was.recipients, formats: was.formats } } : {}) })}>
-      <Pick label="Report" value={f.report} onChange={on("report")} options={REPORT_KEYS.map((k) => [k, REPORTS[k].title])} />
+      <Pick label="Report" value={f.report} onChange={on("report")} options={reportsOf(old?.side ?? refs.side).map((k) => [k, reportOf(k, old?.side ?? refs.side).title])} />
       <div className="grid2"><Pick label="Send it" value={f.every} onChange={on("every")} options={Object.entries(EVERY)} /><Pick label="At" value={f.time} onChange={on("time")} options={["07:00", "08:00", "12:00", "18:30"]} /></div>
       <Field label="Send to" value={f.recipients} onChange={on("recipients")} />
       <div><div className="b" style={{ marginBottom: 4 }}>Attach as</div><div style={{ display: "flex", flexWrap: "wrap", gap: "6px 28px" }}>{(["PDF", "Excel"] as const).map((x) => <label key={x} className="check"><input type="checkbox" checked={f[x]} onChange={(e) => set({ ...f, [x]: e.target.checked })} />{x}</label>)}</div></div>
@@ -167,7 +168,7 @@ export function Invite() {
       if (out.mail === "waiting") { closePop(); toast(`An invite is on its way to ${f.email}`); } else setLink(out.result.link);
     }}>
       <div className="grid2"><Field label="Name" value={f.name} onChange={on("name")} autoFocus /><Field label="Work email" type="email" value={f.email} onChange={on("email")} /></div>
-      <div className="grid2"><Pick label="Role" value={f.role} onChange={on("role")} options={["Materials", ...ROLES.filter((r) => r !== "Materials")]} /><Pick label="Sites" value={f.siteId} onChange={on("siteId")} options={[["", "All sites"], ...refs.sites.map((s) => [s.id, s.name] as [number, string])]} /></div>
+      <div className="grid2"><Pick label="Role" value={f.role} onChange={on("role")} options={(["Materials", ...ROLES.filter((r) => r !== "Materials")] as Role[]).map((r): [string, string] => [r, roleName(r, refs.side)])} /><Pick label="Sites" value={f.siteId} onChange={on("siteId")} options={[["", "All sites"], ...refs.sites.map((s) => [s.id, s.name] as [number, string])]} /></div>
     </PopForm>
   );
 }
@@ -182,7 +183,7 @@ export function InviteLink({ name, link }: { name: string; link: string }) {
 }
 
 type Up = { key: string; file: File; type: string; record: string; at: number; state: "waiting" | "busy" | "done" | "failed"; error?: string };
-const TYPES = ["Waybill", "Photo", "Certificate", "Invoice"];
+const TYPES = ["Waybill", "Photo", "Certificate", "Invoice", "Contract"];
 export function Upload({ to, replaces }: { to?: string; replaces?: number }) {
   const { upload, toast, refresh } = useLive();
   const refs = useRefs();
@@ -193,18 +194,20 @@ export function Upload({ to, replaces }: { to?: string; replaces?: number }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pick = useRef<HTMLInputElement>(null);
-  const groups = useMemo<[string, [string, string][]][]>(() => ([
-    ["Materials", refs.stock.map((x) => [`stock:${x.id}`, x.name])], ["Rentals", refs.rentals.map((x) => [`rental:${x.id}`, x.name])], ["Contractors", refs.contractors.map((x) => [`contractor:${x.id}`, x.name])],
-    ["Backload", refs.backloads.map((x) => [`backload:${x.id}`, x.number])], ["AGO tanks", refs.tanks.map((x) => [`ago:${x.id}`, x.name])], ["Invoices", refs.invoices.map((x) => [`invoice:${x.id}`, `${refs.contractors.find((c) => c.id === x.contractorId)?.name}, ${x.number ?? x.period}`])],
+  const known = useMemo<[string, [string, string][]][]>(() => ([
+    ["Materials", refs.stock.map((x) => [`stock:${x.id}`, x.name])], ["Hires", refs.rentals.map((x) => [`rental:${x.id}`, `${x.name}, ${x.code}`])], ["Equipment", refs.equipment.map((x) => [`equipment:${x.id}`, `${x.name}, ${x.code}`])], [words(refs.side).parties, refs.contractors.map((x) => [`contractor:${x.id}`, x.name])],
+    ["Backload", refs.backloads.map((x) => [`backload:${x.id}`, x.number])], ["AGO tanks", refs.tanks.map((x) => [`ago:${x.id}`, x.name])], [words(refs.side).bills, refs.invoices.map((x) => [`invoice:${x.id}`, `${refs.contractors.find((c) => c.id === x.contractorId)?.name}, ${x.number ?? x.period}`])],
   ] as [string, [string, string][]][]).filter(([, x]) => x.length), [refs]);
+  // A record opened from its own page is in the list even when it is not one of the usual ones.
+  const groups: typeof known = to && !known.some(([, x]) => x.some(([k]) => k === to)) ? [["This record", [[to, `This ${to.split(":")[0]}`]]], ...known] : known;
   const guess = (name: string): [string, string] => {
     const low = name.toLowerCase();
-    const type = /\.(jpe?g|png)$/.test(low) ? "Photo" : /permit|certificate|inspection|licen[cs]e/.test(low) ? "Certificate" : /invoice/.test(low) ? "Invoice" : "Waybill";
+    const type = /\.(jpe?g|png)$/.test(low) ? "Photo" : /permit|certificate|inspection|licen[cs]e/.test(low) ? "Certificate" : /invoice/.test(low) ? "Invoice" : /contract|agreement/.test(low) ? "Contract" : "Waybill";
     const wb = low.match(/wb-\d+/)?.[0];
     const d = wb ? refs.deliveries.find((x) => x.waybill?.toLowerCase() === wb && x.stockId) : undefined;
-    const r = refs.rentals.find((x) => low.includes(x.serial.toLowerCase())), b = refs.backloads.find((x) => low.includes(x.number.toLowerCase())), c = refs.contractors.find((x) => low.includes(x.shortName.toLowerCase()));
+    const r = refs.rentals.find((x) => x.serial && low.includes(x.serial.toLowerCase())), e = refs.equipment.find((x) => x.serial && low.includes(x.serial.toLowerCase())), b = refs.backloads.find((x) => low.includes(x.number.toLowerCase())), c = refs.contractors.find((x) => low.includes(x.shortName.toLowerCase()));
     const waste = /waste/.test(low) ? refs.contractors.find((x) => /waste/i.test(x.service)) : undefined;
-    return [type, to ?? (d ? `stock:${d.stockId}` : r ? `rental:${r.id}` : b ? `backload:${b.id}` : c ?? waste ? `contractor:${(c ?? waste)!.id}` : "")];
+    return [type, to ?? (d && refs.side === "in" ? `stock:${d.stockId}` : e ? `equipment:${e.id}` : r ? `rental:${r.id}` : b ? `backload:${b.id}` : c ?? waste ? `contractor:${(c ?? waste)!.id}` : "")];
   };
   const add = (files: FileList | null) => {
     const list = [...(files ?? [])].slice(0, replaces ? 1 : 20);

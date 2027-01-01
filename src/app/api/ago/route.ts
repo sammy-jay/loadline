@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { Refuse } from "@/actions/engine";
@@ -25,7 +26,7 @@ export const GET = (req: Request) => withSession(req, async (s) => {
   const loose = dates.some((d) => rest(d) > 0.5);
 
   const book = new ExcelJS.Workbook();
-  book.creator = "Loadline"; book.company = s.company.name;
+  book.creator = APP_NAME; book.company = s.company.name;
   const ws = book.addWorksheet(`${monthName(from)} ${month.slice(0, 4)}`, { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
   const heads = ["Day", ...services.map((x) => x.name), ...(loose ? ["Not split"] : []), "Total", "Left in tanks"], total = heads.length - 1, letter = (n: number) => ws.getColumn(n).letter;
   ws.addRow(heads).eachCell((c, n) => { c.font = { bold: true }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8F1F8" } }; c.alignment = { horizontal: n === 1 ? "left" : "right" }; });

@@ -103,7 +103,7 @@ function Week({ from, today, events, ago, minimum, routes, rentals, hidden }: { 
   ];
   const lanes: [string, IconName, Block[]][] = [
     ["Backload", "ship", own.filter((e) => e.lane === "boat").map((e) => one(e, e.short, routes.find(([id]) => `b${id}` === e.key)?.[1] ?? ""))],
-    ["Rentals", "timer", hire],
+    ["Hires", "timer", hire],
     ["Stock in", "box", own.filter((e) => e.lane === "stock").map((e) => one(e, e.short.length > 14 ? e.short : e.title.length < 20 ? e.title : e.short, e.sub.split(", ").pop() ?? ""))],
     ["Payments", "receipt", own.filter((e) => e.lane === "pay").map((e) => one(e, e.title, e.sub))],
   ];

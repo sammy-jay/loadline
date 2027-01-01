@@ -8,17 +8,23 @@ import { can } from "@/lib/roles";
 import { now, today } from "@/lib/clock";
 import { addDays, dayNumber, daysBetween, local, moment, monthName, wdm, weekday, weekdayShort } from "@/lib/dates";
 import { dueState, stockState, voyage } from "@/lib/calc";
-import { convert, does, firstWord, litres, money, plural, tonnes } from "@/lib/format";
+import { convert, does, firstWord, litres, money, plural, tonnes, total } from "@/lib/format";
+import { dayOf } from "@/lib/hire";
+import { findings, getEquipment } from "./finder";
+import { hasPage, words } from "@/lib/sides";
 import type { OverviewData } from "@/app/(app)/overview/view";
 
 /** What the overview shows. */
 export async function loadOverview(s: Session): Promise<{ data: OverviewData }> {
   const { company, sites, user } = s;
   const id = company.id, on = today();
-  const see = (x: Parameters<typeof can>[1]) => can(user.role, x, "View");
+  const ours = s.side === "in";
+  // A page that is switched off, or that the other kind of company has, is not here either.
+  const off = (x: string) => (x === "Backload" ? !hasPage(company, s.side, "backload") : x === "AGO tracker" ? !hasPage(company, s.side, "ago") : x === "Inventory" ? !hasPage(company, s.side, "inventory") : false);
+  const see = (x: Parameters<typeof can>[1]) => can(user.role, x, "View") && !off(x);
   const db = await getDb();
   const [needs, rentals, contractors, deliveries, backloads, ago, stock, log] = await Promise.all([
-    decisions(s), getRentals(id), getContractors(id), getDeliveries(id), getBackloads(id), getAgo(id, company.agoMinimum), getStock(id),
+    decisions(s), getRentals(id, s.side), getContractors(id, s.side), getDeliveries(id), getBackloads(id), getAgo(id, company.agoMinimum), getStock(id),
     db.activity.find({ companyId: id, at: { $gte: moment(on) } }, { sort: { at: 1, id: 1 } }),
   ]);
 
@@ -48,9 +54,9 @@ export async function loadOverview(s: Session): Promise<{ data: OverviewData }> 
     return chips;
   };
   const weeks: OverviewData["weeks"] = [], week = (label: string, items: Parameters<typeof row>[1]) => weeks.push({ label, chips: row(label, items) });
-  if (see("Rentals")) week("Rentals", rentals.filter((r) => !r.returnedOn).map((r) => ({ on: r.endOn, text: does(r.shortName, "end"), tight: firstWord(r.shortName), tone: "hire", href: `/rentals?id=${r.id}` })));
-  if (see("Service charges")) week("Payments", contractors.flatMap((c) => c.invoices.filter((i) => i.balance > 0).map((i) => ({ on: i.dueOn, text: c.shortName, tone: "pay", href: `/contractors/${c.id}` }))));
-  week("Field", [
+  if (see("Rentals")) week("Hires", rentals.filter((r) => !r.returnedOn).map((r) => ({ on: r.endOn, text: does(r.shortName, "end"), tight: firstWord(r.shortName), tone: "hire", href: `/rentals?id=${r.id}` })));
+  if (see("Service charges")) week(words(s.side).bills, contractors.flatMap((c) => c.invoices.filter((i) => i.balance > 0).map((i) => ({ on: i.dueOn, text: c.shortName, tone: "pay", href: `/bills/${i.id}` }))));
+  if (ours) week("Field", [
     ...(see("Backload") ? backloads.filter((b) => b.status !== "received").map((b) => ({ on: b.sailOn, text: b.number, tone: "boat", href: `/backload/${b.id}` })) : []),
     ...deliveries.filter((d) => d.status === "expected").map((d) => ({ on: d.dueOn, text: d.label.split(",")[0], tone: "", href: d.stockId ? `/inventory?id=${d.stockId}` : "/calendar" })),
   ]);
@@ -60,6 +66,8 @@ export async function loadOverview(s: Session): Promise<{ data: OverviewData }> 
   const owed = { late: 0, soon: 0, later: 0 };
   for (const c of contractors) for (const i of c.invoices) { const k = dueState(i.balance, i.dueOn, on).key; if (k !== "settled") owed[k] += Math.round(convert(i.balance, c.currency, "USD", company.fxRate) / 100) * 100; }
 
+  const tips = see("Rentals") ? await findings(s) : [], saving = tips.filter((t) => t.perDay > 0), sumUp = (x: { minor: number; currency: "USD" | "NGN" }[]) => total(x, "USD", company.fxRate);
+  const gear = ours || !see("Rentals") ? [] : (await getEquipment(id)).filter((e) => !e.retiredAt), running = rentals.filter((r) => !r.returnedOn && r.startOn <= on), busy = new Set(running.map((r) => r.equipmentId));
   // Today, from the log and the vessel's own times
   const events = log.filter((a) => a.short && canSeeActivity(user.role, a)).map((a) => ({ at: a.at, text: a.short!, ahead: false }));
   if (see("Backload")) for (const b of backloads) {
@@ -72,6 +80,11 @@ export async function loadOverview(s: Session): Promise<{ data: OverviewData }> 
     yard: yard ? { name: yard.name, lines: [see("Inventory") ? (low ? `${plural(low, "material")} low` : stock.some((x) => x.siteId === yard.id) ? "Stock is above minimum" : "No stock yet") : "", due ? (due.date < on ? `Load was due ${wdm(due.date)}` : `Next load ${due.date === on ? due.time : wdm(due.date)}`) : next && see("Backload") ? `Next load ${wdm(next.sailOn)}` : ""].filter(Boolean) } : null,
     field: field ? { name: field.name, ago: tanks?.tanks.length && see("AGO tracker") ? `${litres(tanks.litres)} of AGO` : "", minimum: tanks?.minimumOn && see("AGO tracker") ? (tanks.minimumOn === on ? "Below the minimum now" : `Minimum on ${wdm(tanks.minimumOn)}`) : "" } : null,
     ship: sailing ? { id: sailing.id, vessel: sailing.vessel, note: `${sailing.number}, ${plural(sailing.lines.length, "unit")}, ${tonnes(sailing.kg)}`, port: firstWord(sailing.to.port), at: voyage(sailing.departedAt!, sailing.dueAt!, now()) } : null,
+    save: ours && saving.length ? { perDay: sumUp(saving.map((t) => ({ minor: t.perDay, currency: t.currency }))), n: saving.length } : null,
+    out: ours ? null : {
+      income: running.length && see("Service charges") ? sumUp(running.map((r) => ({ minor: dayOf(r, on).rate, currency: r.currency }))) : null, unbilled: see("Service charges") ? sumUp(tips.map((t) => ({ minor: t.amount, currency: t.currency }))) : null,
+      tips: see("Service charges") ? tips.slice(0, 4).map((t) => ({ key: t.key, title: t.title, who: t.who, amount: money(t.amount, t.currency) })) : [], gear: gear.length ? { all: gear.length, out: gear.filter((e) => busy.has(e.id)).length, free: gear.filter((e) => !busy.has(e.id)).map((e) => ({ id: e.id, name: e.name, code: e.code })) } : null,
+    },
     owed: see("Service charges") ? { total: money(owed.late + owed.soon + owed.later, "USD"), parts: [owed.late, owed.soon, owed.later], text: [owed.late, owed.soon, owed.later].map((x) => money(x, "USD")) } : null,
     today: events.sort((a, b) => a.at.getTime() - b.at.getTime()).map((e) => ({ time: local(e.at).time, text: e.text, ahead: e.ahead })),
   };

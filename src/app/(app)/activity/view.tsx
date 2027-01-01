@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAMES } from "@/lib/app";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useRefs } from "@/components/live";
@@ -6,13 +7,14 @@ import { Top } from "@/components/top";
 import { Empty, Find, I, LinkBtn, matches, Pill, PopLink, Seg, useChoice } from "@/components/ui";
 import { addDays, when } from "@/lib/dates";
 import { num } from "@/lib/format";
+import { words } from "@/lib/sides";
 
 type Row = { id: number; at: string; who: string; whoSub: string; title: string; sub: string; before: string | null; after: string | null; kind: string; area: string; tone: string | null };
-const AREAS = ["Inventory", "Rentals", "AGO tracker", "Backload", "Payments", "Team", "Contractors", "Files", "Reports", "Settings"];
+const AREAS = { in: ["Rentals", "Inventory", "AGO tracker", "Backload", "Requests", "Payments", "Contractors", "Team", "Files", "Reports", "Settings"], out: ["Rentals", "Equipment", "Job tickets", "Quotes", "Payments", "Contractors", "Team", "Files", "Reports", "Settings"] };
 const cell = (x: string | null) => (x === null || x === "None" ? <span className="m">{x}</span> : x);
 
 export function Activity({ rows, days, from, to, full }: { rows: Row[]; days: string; from: string; to: string; full: boolean }) {
-  const { today, people } = useRefs();
+  const { today, people, side } = useRefs();
   const router = useRouter();
   const [find, setFind] = useChoice<string>("q", "");
   const [who, setWho] = useChoice<string>("who", "");
@@ -21,13 +23,13 @@ export function Activity({ rows, days, from, to, full }: { rows: Row[]; days: st
   const [most, setMost] = useState(100);
   const go = (p: Record<string, string>) => { const u = new URL(window.location.href); for (const k of ["days", "from", "to"]) u.searchParams.delete(k); for (const [k, v] of Object.entries(p)) if (v) u.searchParams.set(k, v); router.replace(`${u.pathname}${u.search}`); };
   const list = rows.filter((a) => (!who || a.who === who) && (!area || a.area === area) && (!kind || a.kind === kind) && matches(find, a.who, a.whoSub, a.title, a.sub, a.before, a.after));
-  const names = [...new Set([...people.map((p) => p.name), ...rows.map((a) => a.who).filter((n) => n !== "Loadline" && n !== "Unknown")])];
+  const names = [...new Set([...people.map((p) => p.name), ...rows.map((a) => a.who).filter((n) => !APP_NAMES.includes(n) && n !== "Unknown")])];
   return <>
     <Top title="Activity log"><LinkBtn href={`/reports/preview?parts=activity&from=${from}&to=${to}`}>Export</LinkBtn></Top>
     <section className="sec-row">
       <Find label="Search by person, record, serial or waybill" value={find} onChange={setFind} style={{ flex: "1 1 240px" }} />
       <select aria-label="Person" className="input low" style={{ width: 170 }} value={who} onChange={(e) => setWho(e.target.value)}><option value="">Everyone</option>{names.map((n) => <option key={n}>{n}</option>)}</select>
-      <select aria-label="Area" className="input low" style={{ width: 160 }} value={area} onChange={(e) => setArea(e.target.value)}><option value="">All areas</option>{AREAS.map((n) => <option key={n}>{n}</option>)}</select>
+      <select aria-label="Area" className="input low" style={{ width: 160 }} value={area} onChange={(e) => setArea(e.target.value)}><option value="">All areas</option>{AREAS[side].map((n) => <option key={n} value={n}>{n === "Rentals" ? "Hires" : n === "Contractors" ? words(side).parties : n}</option>)}</select>
       <select aria-label="Dates" className="input low" style={{ width: 160 }} value={days} onChange={(e) => go(e.target.value === "pick" ? { from: addDays(today, -90), to: today } : { days: e.target.value === "30" ? "" : e.target.value })}><option value="30">Last 30 days</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="pick">Choose dates</option></select>
       {days === "pick" && <><input type="date" aria-label="From" className="input low" style={{ width: 130 }} value={from} max={to} onChange={(e) => e.target.value && go({ from: e.target.value, to })} /><input type="date" aria-label="To" className="input low" style={{ width: 130 }} value={to} min={from} max={today} onChange={(e) => e.target.value && go({ from, to: e.target.value })} /></>}
     </section>

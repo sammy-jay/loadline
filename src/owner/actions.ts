@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import { email, id, maybe, Refuse, text, touch, z } from "@/actions/engine";
 import { newCompany } from "@/actions/new-company";
 import { give, newReference, tellPayers } from "@/billing/bills";
@@ -44,8 +45,8 @@ async function link(c: Ctx, u: Row<"users">, co: Row<"companies">) {
   await c.tx.tokens.add({ id: tokenId(token), kind, userId: u.id, expiresAt: new Date(Date.now() + (kind === "reset" ? HOUR : 7 * 24 * HOUR)) });
   const url = `${appUrl()}/${kind === "reset" ? "reset" : "join"}/${token}`, hello = `Hello ${firstWord(u.name)},\n\n`;
   c.mail({ companyId: co.id, to: `${u.name} <${u.email}>`, entity: "user", entityId: u.id, ...(kind === "reset"
-    ? { subject: "Choose a new Loadline password", body: `${hello}Choose a new password here. The link works for one hour.\n${url}\n\nIf you did not ask for this, you can ignore it.\n\nLoadline` }
-    : { subject: `Your Loadline account for ${co.name}`, body: `${hello}${co.name} is ready on Loadline, and you are its ${u.role.toLowerCase()}.\n\nChoose a password here. The link works for seven days.\n${url}\n\nLoadline` }) });
+    ? { subject: `Choose a new ${APP_NAME} password`, body: `${hello}Choose a new password here. The link works for one hour.\n${url}\n\nIf you did not ask for this, you can ignore it.\n\n${APP_NAME}` }
+    : { subject: `Your ${APP_NAME} account for ${co.name}`, body: `${hello}${co.name} is ready on ${APP_NAME}, and you are its ${u.role.toLowerCase()}.\n\nChoose a password here. The link works for seven days.\n${url}\n\n${APP_NAME}` }) });
   // With a mailbox it goes straight to them, and nobody else needs to hold it.
   return { name: u.name, email: u.email, kind, link: mailbox() ? null : url };
 }
@@ -167,7 +168,7 @@ const all: Record<string, Def<z.ZodType>> = {
       if (until && until <= c.at) throw new Refuse("The last day has already passed");
       const n = await c.tx.notices.add({ text: i.text, tone: i.tone, companyId: i.companyId, at: c.at, by: c.o.name, until });
       const to = co ? [co] : await c.tx.companies.find({ pausedAt: null });
-      if (i.email) for (const u of await c.tx.users.find({ companyId: { $in: to.map((x) => x.id) }, role: "Super admin", status: "active" })) c.mail({ companyId: u.companyId, to: `${u.name} <${u.email}>`, subject: "A notice about Loadline", body: `Hello ${firstWord(u.name)},\n\n${i.text}\n\nLoadline` });
+      if (i.email) for (const u of await c.tx.users.find({ companyId: { $in: to.map((x) => x.id) }, role: "Super admin", status: "active" })) c.mail({ companyId: u.companyId, to: `${u.name} <${u.email}>`, subject: `A notice about ${APP_NAME}`, body: `Hello ${firstWord(u.name)},\n\n${i.text}\n\n${APP_NAME}` });
       await stirAll(c.tx, to.map((x) => x.id));
       await c.log(`Notice for ${co?.name ?? "every company"}`, i.text, i.companyId);
       return { id: n.id };
@@ -193,7 +194,7 @@ const all: Record<string, Def<z.ZodType>> = {
       await c.log(changed ? "Price changed" : "Billing terms changed", `${say}, ${plural(i.trialDays, "free day")}, ${plural(i.graceDays, "day")} after the end`);
       if (changed && p.startedOn) for (const co of await c.tx.companies.find({ pausedAt: null })) {
         if ((await c.tx.billing.one({ id: co.id }))?.free) continue;
-        await tellPayers(c.tx, co, () => ({ subject: "The price of Loadline is changing", heading: `Loadline now costs ${money(i.ngn, "NGN")} a month`, text: `It was ${money(p.ngn, "NGN")}. This is for your whole company, however many people use it. What you already paid for stays as it is.${i.ngn > p.ngn ? ` A renewal before ${dMonthYear(addDays(on, NOTICE))} is still charged at the old price.` : ""}`, button: "Open billing" }));
+        await tellPayers(c.tx, co, () => ({ subject: `The price of ${APP_NAME} is changing`, heading: `${APP_NAME} now costs ${money(i.ngn, "NGN")} a month`, text: `It was ${money(p.ngn, "NGN")}. This is for your whole company, however many people use it. What you already paid for stays as it is.${i.ngn > p.ngn ? ` A renewal before ${dMonthYear(addDays(on, NOTICE))} is still charged at the old price.` : ""}`, button: "Open billing" }));
       }
       await stirAll(c.tx, (await c.tx.companies.find({})).map((x) => x.id));
       return { go: true };
@@ -210,7 +211,7 @@ const all: Record<string, Def<z.ZodType>> = {
         const own = await c.tx.billing.one({ id: co.id });
         // Nobody is asked for money without the free days, also when charging was off for a while.
         if (!own || (!own.trialEndsOn || own.trialEndsOn < end)) await c.tx.billing.put({ id: co.id }, { trialEndsOn: end, told: [] });
-        if (i.tell && !own?.free && !co.pausedAt) await tellPayers(c.tx, co, () => ({ subject: `Loadline will cost ${money(p.ngn, "NGN")} a month`, heading: `You have ${plural(p.trialDays, "free day")} from today`, text: `After ${dMonthYear(own?.paidUntil && own.paidUntil > end ? own.paidUntil : end)} Loadline costs ${money(p.ngn, "NGN")} a month for your whole company, however many people use it. You can pay on the Billing page, now or later. Paying early never loses a day.`, button: "Open billing" }));
+        if (i.tell && !own?.free && !co.pausedAt) await tellPayers(c.tx, co, () => ({ subject: `${APP_NAME} will cost ${money(p.ngn, "NGN")} a month`, heading: `You have ${plural(p.trialDays, "free day")} from today`, text: `After ${dMonthYear(own?.paidUntil && own.paidUntil > end ? own.paidUntil : end)} ${APP_NAME} costs ${money(p.ngn, "NGN")} a month for your whole company, however many people use it. You can pay on the Billing page, now or later. Paying early never loses a day.`, button: "Open billing" }));
       }
       await stirAll(c.tx, list.map((x) => x.id));
       await c.log("Charging started", `${money(p.ngn, "NGN")} a month, after ${plural(p.trialDays, "free day")}`);
@@ -250,7 +251,7 @@ const all: Record<string, Def<z.ZodType>> = {
       // Later payments joined on to this one, so then only the end date can be corrected by hand.
       const moved = !!own && !!x.from && own.paidUntil === x.until, back = moved ? addDays(x.from!, -1) : null;
       if (moved) await c.tx.billing.set({ id: own.id }, { paidUntil: own.trialEndsOn && back! <= own.trialEndsOn ? null : back, told: [] });
-      if (own) await c.inCompany(own.id, { title: "A payment for Loadline was taken back", before: x.until ? `Paid until ${dMonthYear(x.until)}` : null, after: back ? `Until ${dMonthYear(back)}` : "Taken back", kind: "changed" });
+      if (own) await c.inCompany(own.id, { title: `A payment for ${APP_NAME} was taken back`, before: x.until ? `Paid until ${dMonthYear(x.until)}` : null, after: back ? `Until ${dMonthYear(back)}` : "Taken back", kind: "changed" });
       await c.log(`Payment from ${x.company} taken back`, money(x.amount, x.currency), own ? x.companyId : null);
       return { moved };
     },
@@ -276,7 +277,7 @@ const all: Record<string, Def<z.ZodType>> = {
       const then = standing(p, own ? { ...own, free: false } : null, on);
       // Back to paying: with free days again when nothing is left, and never by charging an old card.
       await c.tx.billing.put({ id: co.id }, { free: i.free, card: null, told: [], ...(!i.free && (!then.until || then.until < addDays(on, p.trialDays)) ? { trialEndsOn: addDays(on, p.trialDays) } : {}) });
-      await c.inCompany(co.id, { title: i.free ? "Loadline is free of charge" : "Loadline is no longer free of charge", before: standingWords(standing(p, own, on)), after: i.free ? "Free of charge" : `Free until ${dMonthYear(standing({ ...p, startedOn: p.startedOn ?? on }, (await c.tx.billing.one({ id: co.id }))!, on).until!)}`, kind: "changed" });
+      await c.inCompany(co.id, { title: i.free ? `${APP_NAME} is free of charge` : `${APP_NAME} is no longer free of charge`, before: standingWords(standing(p, own, on)), after: i.free ? "Free of charge" : `Free until ${dMonthYear(standing({ ...p, startedOn: p.startedOn ?? on }, (await c.tx.billing.one({ id: co.id }))!, on).until!)}`, kind: "changed" });
       await c.log(i.free ? `${co.name} is free of charge` : `${co.name} pays again`, "", co.id);
       return { forget: own?.card ?? null };
     },
@@ -301,7 +302,7 @@ const all: Record<string, Def<z.ZodType>> = {
       const token = newToken(), url = `${appUrl()}/owner/start/${token}`;
       await c.tx.ownerLinks.remove({ email: i.email, ownerId: null });
       await c.tx.ownerLinks.add({ id: tokenId(token), name: i.name, email: i.email, expiresAt: new Date(Date.now() + 48 * HOUR) });
-      c.mail({ companyId: null, to: `${i.name} <${i.email}>`, subject: `${c.o.name} asked you to help run Loadline`, body: `Hello ${firstWord(i.name)},\n\nThis gives you an owner account, which reaches every company on Loadline. The link works for two days.\n${url}\n\nIf you did not expect this, ignore it.\n\nLoadline` });
+      c.mail({ companyId: null, to: `${i.name} <${i.email}>`, subject: `${c.o.name} asked you to help run ${APP_NAME}`, body: `Hello ${firstWord(i.name)},\n\nThis gives you an owner account, which reaches every company on ${APP_NAME}. The link works for two days.\n${url}\n\nIf you did not expect this, ignore it.\n\n${APP_NAME}` });
       await c.log(`${i.name} invited as an owner`, i.email);
       return { name: i.name, email: i.email, kind: "owner", link: mailbox() ? null : url };
     },
@@ -315,6 +316,7 @@ const all: Record<string, Def<z.ZodType>> = {
       await c.tx.owners.remove({ id: o.id });
       await c.tx.ownerSessions.remove({ ownerId: o.id });
       await c.tx.ownerLinks.remove({ ownerId: o.id });
+      await c.tx.tokens.remove({ userId: o.id, kind: "owner" });
       await c.log(`${o.name} is no longer an owner`, o.email);
     },
   }),
@@ -322,7 +324,7 @@ const all: Record<string, Def<z.ZodType>> = {
 /** Asks the provider to forget a card as well. Our own copy is already gone, so nothing can be charged if this fails. */
 const forget = async (card: Card) => { if (keyOf(card.provider)?.live === card.live) await desks[card.provider].forget(card).catch((e) => console.error("The provider did not forget the card:", (e as Error).message)); };
 /** Open pages of these companies read their records again. */
-async function stirAll(tx: DB, ids: number[]) { for (const id of ids) await touch(tx, id, { by: null, who: "Loadline" }); }
+async function stirAll(tx: DB, ids: number[]) { for (const id of ids) await touch(tx, id, { by: null, who: APP_NAME }); }
 
 export async function runOwner(o: Owner, name: string, payload: unknown): Promise<{ result: unknown; mail?: "kept" | "waiting" }> {
   if (name === "company.delete") return { result: await deleteCompany(o, payload) };
@@ -339,8 +341,8 @@ export async function runOwner(o: Owner, name: string, payload: unknown): Promis
       log: (title, sub = "", companyId = null) => tx.ownerLog.add({ at, ownerId: o.id, who: o.name, title, sub, companyId }),
       async inCompany(companyId, { userId, ...e }) {
         // `user` makes open pages check whether they may stay open.
-        await touch(tx, companyId, { by: null, who: "Loadline", entity: "user", entityId: userId ?? null });
-        await tx.activity.add({ companyId, at, who: "Loadline", whoSub: "Support", sub: userId ? "Team" : "Settings", short: e.title, area: userId ? "Team" : "Settings", entity: userId ? "user" : "settings", entityId: userId ?? null, ...e });
+        await touch(tx, companyId, { by: null, who: APP_NAME, entity: "user", entityId: userId ?? null });
+        await tx.activity.add({ companyId, at, who: APP_NAME, whoSub: "Support", sub: userId ? "Team" : "Settings", short: e.title, area: userId ? "Team" : "Settings", entity: userId ? "user" : "settings", entityId: userId ?? null, ...e });
       },
     };
     const result = (await def.run(c, read.data)) ?? null;
@@ -353,7 +355,7 @@ export async function runOwner(o: Owner, name: string, payload: unknown): Promis
   return out;
 }
 
-/** Records about how Loadline is run. They stay when a company goes. */
+/** Records about how the app is run. They stay when a company goes. */
 const KEEP: TableName[] = ["companies", "ownerLog", "plan", "charges"];
 /**
  * Removes a company and everything in it, for good. Only a paused company, so nobody is working in it, and only when its
@@ -384,6 +386,6 @@ async function deleteCompany(o: Owner, payload: unknown) {
 }
 async function testMail(o: Owner) {
   if (!mailbox()) throw new Refuse("No mailbox is connected yet");
-  try { await sendNow({ companyId: null, to: o.email, subject: "Loadline can send email", body: "This is a test from your owner dashboard. The mailbox works.\n\nLoadline" }); } catch (e) { throw new Refuse(why(e)); }
+  try { await sendNow({ companyId: null, to: o.email, subject: `${APP_NAME} can send email`, body: `This is a test from your owner dashboard. The mailbox works.\n\n${APP_NAME}` }); } catch (e) { throw new Refuse(why(e)); }
   return { to: o.email };
 }

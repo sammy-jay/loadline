@@ -12,7 +12,11 @@ import { readToken } from "@/lib/tokens";
 import { pack } from "@/lib/pack";
 import { hashPassword } from "@/lib/passwords";
 import { fetchKept, keep } from "@/lib/storage";
+import { look, watched } from "@/lib/health";
+import { passSecond } from "@/lib/second";
+import { codeAt, stepOf, unseal } from "@/lib/totp";
 import { runOwner } from "@/owner/actions";
+import { turnOwnerStep } from "@/owner/second";
 import { readLink, readOwner, type Owner } from "@/owner/auth";
 import { readOwnerView, views, type ViewName } from "@/owner/views";
 
@@ -29,6 +33,57 @@ beforeAll(async () => {
   two = (await x.db.transaction((tx) => newCompany(tx, { name: "Second Co", field: "North", site: "Rig 2", currencies: ["USD"] }, { name: "Zed", email: "zed@second.example", passwordHash: "x" }))).co.id;
 });
 afterAll(stopHub);
+
+describe("the second step", () => {
+  const row = async () => (await x.db.owners.one({ id: me.id }))!, next = (key: string, n = 0) => codeAt(key, stepOf(new Date()) + n);
+  const nope = async (p: Promise<unknown>, says: RegExp) => { const e = await p.then(() => null, (e) => e); expect(e).toBeInstanceOf(Refuse); expect((e as Refuse).message).toMatch(says); };
+  it("keeps an owner out until it is on, and ends sessions that began with only a password", async () => {
+    expect(me.setUpSecond).toBe(true);
+    await x.db.ownerSessions.add({ id: "s-thief", ownerId: me.id, expiresAt: new Date(Date.now() + 1e7) });
+    const made = (await turnOwnerStep(me, "start", "", "")) as { key: string };
+    expect((await readOwner("s-ada"))!.setUpSecond).toBe(true);
+    await nope(turnOwnerStep(me, "confirm", "000000", ""), /not right/);
+    const { spare } = (await turnOwnerStep(me, "confirm", next(made.key, -1), "")) as { spare: string[] };
+    expect(spare).toHaveLength(8); expect((await readOwner("s-ada"))!.setUpSecond).toBeUndefined(); expect(await readOwner("s-thief")).toBeNull();
+    await nope(turnOwnerStep(me, "start", "", ""), /already on/);
+    // Nothing of it reaches the page or the log.
+    const page = pack(await readOwnerView(me, "settings")), log = JSON.stringify(await x.db.ownerLog.find({}));
+    for (const s of [made.key, ...spare, (await row()).second!.key]) { expect(page).not.toContain(s); expect(log).not.toContain(s); }
+    expect(log).toContain("Turned on the second sign-in step");
+  });
+  it("takes a code and a spare code once", async () => {
+    const key = unseal((await row()).second!.key)!, code = next(key);
+    expect(await passSecond(x.db, await row(), code, "owners")).toBe(true); expect(await passSecond(x.db, await row(), code, "owners")).toBe(false);
+    // The same number as a person at a company, and neither touches the other.
+    expect((await x.db.users.one({ id: me.id }))?.second ?? null).toBeNull();
+  });
+  it("moves to another phone only with the password and a code", async () => {
+    const key = unseal((await row()).second!.key)!;
+    await nope(turnOwnerStep(me, "off", next(key, 1), "wrong"), /password/); await nope(turnOwnerStep(me, "off", "123123", "a-long-password"), /code/);
+    await turnOwnerStep(me, "off", next(key, 1), "a-long-password"); expect((await readOwner("s-ada"))!.setUpSecond).toBe(true);
+    const again = (await turnOwnerStep(me, "start", "", "")) as { key: string }; expect(again.key).not.toBe(key);
+    await turnOwnerStep(me, "confirm", next(again.key), ""); me = (await readOwner("s-ada"))!; expect(me.setUpSecond).toBeUndefined();
+  });
+});
+describe("the health check", () => {
+  const clock = new Date(), old = (min: number) => new Date(+clock - min * 60000), LONG = 1e9;
+  it("sees when the background work stops", async () => {
+    await x.db.jobs.put({ id: "beat" }, { until: old(30) });
+    expect(await look(x.db, clock, LONG)).toMatchObject({ ok: false, background: "stopped" }); expect((await look(x.db, clock, 1000)).ok).toBe(true);
+    await x.db.jobs.put({ id: "beat" }, { until: old(1) }); expect(await look(x.db, clock, LONG)).toMatchObject({ ok: true, database: "ok", background: "running", email: "not connected" });
+    expect(watched(await x.db.jobs.one({ id: "watch" }))).toBe(true); expect(watched({ until: old(25) })).toBe(false); expect(watched(null)).toBe(false);
+  });
+  it("sees when no email gets through", async () => {
+    const was = { ...process.env }; Object.assign(process.env, { SMTP_HOST: "127.0.0.1", SMTP_USER: "u", SMTP_PASS: "p" });
+    try {
+      const at = old(45), m = { companyId: null, to: "a@b.example", subject: "s", body: "b", status: "waiting" as const, at, nextAt: new Date(Date.now() + 1e8), tries: 3 };
+      await x.db.messages.addAll([m, m]); expect((await look(x.db, clock, LONG)).email).toBe("ok");
+      await x.db.messages.add(m); expect(await look(x.db, clock, LONG)).toMatchObject({ ok: false, email: "failing" });
+      const sent = await x.db.messages.add({ ...m, status: "sent", sentAt: old(5) }); expect((await look(x.db, clock, LONG)).email).toBe("ok");
+      await x.db.messages.remove({ id: sent.id }); await x.db.messages.remove({ to: "a@b.example" });
+    } finally { for (const k of ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"]) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; } }
+  });
+});
 
 describe("getting in", () => {
   it("keeps the two kinds of account apart", async () => {
@@ -47,7 +102,7 @@ describe("getting in", () => {
   });
   it("adds an owner through a link that is not guessable from the database", async () => {
     const out = await go("owner.add", { name: "Cy", email: "cy@loadline.example" }) as { link: string }, token = out.link.split("/").pop()!;
-    expect(await readLink(token)).toEqual({ fresh: true, name: "Cy", email: "cy@loadline.example" });
+    expect(await readLink(token)).toEqual({ fresh: true, name: "Cy", email: "cy@loadline.example", newPhone: false });
     expect(await x.db.ownerLinks.count({ id: token })).toBe(0);
     await no("owner.add", { name: "Ada", email: "ADA@loadline.example" }, /already/);
   });
@@ -93,7 +148,7 @@ describe("helping people", () => {
     const dayo = await user("dayo"), out = await go("person.link", { id: dayo.id }) as { link: string; kind: string };
     expect(out.kind).toBe("reset");
     expect(await readToken(out.link.split("/").pop()!, "reset")).toMatchObject({ email: dayo.email });
-    expect(await x.db.activity.one({ companyId: 1 }, { id: -1 })).toMatchObject({ who: "Loadline", whoSub: "Support", title: "A new password link was made for Dayo Finch" });
+    expect(await x.db.activity.one({ companyId: 1 }, { id: -1 })).toMatchObject({ who: "Rigvara", whoSub: "Support", title: "A new password link was made for Dayo Finch" });
     await go("person.link", { id: dayo.id });
     expect(await readToken(out.link.split("/").pop()!, "reset")).toBeNull();
   });

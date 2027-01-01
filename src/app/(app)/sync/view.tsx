@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { useEffect, useState } from "react";
 import { useLive } from "@/components/live";
 import { Top } from "@/components/top";
@@ -19,7 +20,7 @@ export function Sync() {
   const keep = async (k: "site" | "days", v: string) => { (k === "site" ? setSite : setDays)(v); await kept.put(k, v); if (online) { await save(); toast("The copy on this device was updated"); } else toast("The copy is updated when you are back online"); };
   const bytes = waiting.reduce((n, w) => n + w.bytes, 0);
   return <>
-    <Top title="Offline changes" sub={online ? (waiting.length ? "You are connected" : "You are connected. Every change is saved.") : `No connection${since ? ` since ${since}` : ""}. Loadline checks again by itself.`}>
+    <Top title="Offline changes" sub={online ? (waiting.length ? "You are connected" : "You are connected. Every change is saved.") : `No connection${since ? ` since ${since}` : ""}. ${APP_NAME} checks again by itself.`}>
       <button className="btn primary" disabled={busy} onClick={async () => { setBusy(true); await flush(); if (navigator.onLine) await save(); setBusy(false); }}>{busy ? "Trying" : online ? "Update now" : "Try now"}</button></Top>
     <section className="sec-row"><div className="figs"><div><div className="s">Changes waiting</div><div className="fig">{waiting.length}</div></div><div><div className="s">Needs a decision</div><div className={`fig${stuck ? " red" : ""}`}>{stuck}</div></div><div><div className="s">To send</div><div className="fig">{bytes ? fileSize(bytes) : "Nothing"}</div></div><div><div className="s">Last saved copy</div><div className="fig">{savedAt ?? "None yet"}</div></div></div></section>
     <section className="sec-table"><Head title="Waiting to be sent" />

@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import ExcelJS from "exceljs";
 import type { Block, Cell, Report } from "./report-model";
 import { textOf } from "./report-model";
@@ -15,7 +16,7 @@ function put(cell: ExcelJS.Cell, c: Cell) {
 /** One sheet for the summary and one for each table, with real numbers and dates. */
 export async function reportXlsx(r: Report): Promise<Buffer> {
   const book = new ExcelJS.Workbook();
-  book.creator = "Loadline"; book.company = r.company;
+  book.creator = APP_NAME; book.company = r.company;
   const blocks = r.pages.flat();
   const first = book.addWorksheet("Summary");
   first.columns = [{ width: 34 }, { width: 20 }];

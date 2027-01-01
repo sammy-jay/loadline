@@ -107,7 +107,7 @@ export const importActions: Actions = {
           const v = r.values, con = world.contractors.find((x) => x.name === v.contractor)!;
           const data = { name: String(v.name), shortName: String(v.name).split(",")[0], contractorId: con.id, siteId: v.location ? siteIds.get(String(v.location))! : home, serial: String(v.serial), waybill: str(v.waybill), startOn: String(v.startOn), endOn: String(v.endOn), currency: v.currency as Currency, dayRate: Math.round(Number(v.dayRate) * 100) };
           if (r.existingId) {
-            const { name, contractorId, waybill, startOn, endOn, currency, dayRate } = await find(c, "rentals", r.existingId, "The rental");
+            const { name, contractorId, waybill, startOn, endOn, currency, dayRate } = await find(c, "rentals", r.existingId, "The hire");
             before.push({ id: r.existingId, values: { name, contractorId, waybill, startOn, endOn, currency, dayRate } });
             await c.tx.rentals.set({ id: r.existingId }, { ...data, waybill: data.waybill ?? waybill });
             count(con.name, "updated", false);
@@ -125,7 +125,7 @@ export const importActions: Actions = {
           if (r.existingId) {
             const { name, service, contractValue, contactName, contactEmail } = await find(c, "contractors", r.existingId, "The contractor");
             before.push({ id: r.existingId, values: { name, service, contractValue, contactName, contactEmail } });
-            // Balances of contractors already in Loadline come from their invoices, so they stay as they are.
+            // Balances of contractors already in the app come from their invoices, so they stay as they are.
             await c.tx.contractors.set({ id: r.existingId }, { name: data.name, service: data.service, contractValue: data.contractValue || contractValue, contactName: data.contactName ?? contactName, contactEmail: data.contactEmail ?? contactEmail });
             count("Contractors", "updated", false);
           } else {
@@ -162,13 +162,13 @@ export const importActions: Actions = {
       const { addedIds, before } = im.result;
       const table = (im.kind === "inventory" ? c.tx.stock : im.kind === "rentals" ? c.tx.rentals : c.tx.contractors) as DB["stock"];
       const { companyId } = c, mine = { companyId, id: { $in: addedIds } };
-      if (im.kind === "contractors" && (await c.tx.rentals.one({ companyId, contractorId: { $in: addedIds } }))) throw new Refuse("Some of these contractors already have rentals, so the import cannot be undone");
+      if (im.kind === "contractors" && (await c.tx.rentals.one({ companyId, contractorId: { $in: addedIds } }))) throw new Refuse("Some of these contractors already have hires, so the import cannot be undone");
       // Undoing must never wipe out work done since, so anything used after the import stops it.
       if (im.kind === "inventory") {
         const moved = await c.tx.movements.one({ companyId, stockId: { $in: addedIds } }), old = await c.tx.stock.find({ companyId, id: { $in: before.map((b) => b.id) } });
         if (moved || old.some((x) => x.changeNote !== `Imported from ${im.filename}`)) throw new Refuse("Some of this stock has been used or counted since, so the import cannot be undone");
       }
-      if (im.kind === "rentals" && (await c.tx.rentals.find(mine)).some((x) => x.returnedOn || x.offHireAskedAt)) throw new Refuse("Some of these rentals have been returned or asked off hire since, so the import cannot be undone");
+      if (im.kind === "rentals" && (await c.tx.rentals.find(mine)).some((x) => x.returnedOn || x.offHireAskedAt)) throw new Refuse("Some of these hires have been returned or asked off hire since, so the import cannot be undone");
       if (im.kind === "contractors") await c.tx.invoices.remove({ companyId, contractorId: { $in: addedIds } });
       await table.remove(mine);
       for (const b of before) await table.set({ companyId, id: b.id }, b.values);

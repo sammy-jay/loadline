@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import type { Metadata, Viewport } from "next";
 import { Figtree, Inter } from "next/font/google";
 import type { ReactNode } from "react";
@@ -9,8 +10,8 @@ const inter = Inter({ subsets: ["latin", "latin-ext"], variable: "--inter", disp
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || "http://localhost:3000"),
-  title: { default: "Loadline", template: "%s, Loadline" },
-  description: "Rentals, stock, AGO and backload for oil fields, in one place.",
+  title: { default: APP_NAME, template: `%s, ${APP_NAME}` },
+  description: "Hires, stock, AGO, backload and bills for oil and gas companies, in one place.",
 };
 export const viewport: Viewport = { themeColor: "#e8f1f8", width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content" };
 

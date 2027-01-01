@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { Icon } from "../icons";
 import { useUnsaved } from "../draft";
@@ -31,7 +32,7 @@ function Together() {
   if (!live) return null;
   const { together, refs } = live, names = [...new Set(together.map((x) => (x.user === refs.user.id ? "you, in another tab" : x.name)))];
   if (!names.length) return null;
-  return <div className="with" role="status"><i /><span><b>Also open for {names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(" and ")}.</b> You can both carry on. Loadline asks before anything is overwritten.</span></div>;
+  return <div className="with" role="status"><i /><span><b>Also open for {names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(" and ")}.</b> You can both carry on. {APP_NAME} asks before anything is overwritten.</span></div>;
 }
 
 /** The same checks the server makes. Made here too, so a change that waits offline is not turned down later. */

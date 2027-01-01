@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLive } from "../live";
@@ -26,7 +27,7 @@ export function Receive({ id }: { id: number }) {
         <label key={l.id} className="tick"><input type="checkbox" checked={!off.includes(l.id)} onChange={(e) => setOff(e.target.checked ? off.filter((x) => x !== l.id) : [...off, l.id])} /><span>{l.unitNo}</span><span>{l.contents}</span><span>{off.includes(l.id) ? <span className="red">Missing or damaged</span> : lineOutcome(l, { from: b.from, to: b.to, stock: refs.stock, rentals: refs.rentals })}</span></label>
       ))}</div>
       <Suggest label="Received by" options={refs.people.map((p) => p.name)} value={by} onChange={(e) => setBy(e.target.value)} />
-      {off.length > 0 && <div className="note yellow">{plural(off.length, "unit")} will be marked as missing or damaged. The stock and rentals for {off.length === 1 ? "it" : "them"} stay as they are.</div>}
+      {off.length > 0 && <div className="note yellow">{plural(off.length, "unit")} will be marked as missing or damaged. The stock and hires for {off.length === 1 ? "it" : "them"} stay as they are.</div>}
     </PopForm>
   );
 }
@@ -73,7 +74,7 @@ export function AddUnit({ id }: { id: number }) {
     }}>
       <Pick label="Why it goes back" value={reason} onChange={(e) => { setReason(e.target.value as Reason); set({ ...f, stockId: "", rentalId: "" }); }} options={["Waste", "Return", "Repair", "Off-hire"]} />
       {moves && <Pick label="Material" value={f.stockId} onChange={(e) => { const s = from.find((x) => x.id === +e.target.value); set({ ...f, stockId: e.target.value, contents: s ? s.shortName : f.contents, owner: s && reason === "Return" ? `${firstWord(b.from)} stock` : f.owner }); }} options={[["", "Not in the inventory"], ...from.map((s) => [s.id, `${s.name}, ${num(s.onHand)} on hand`] as [number, string])]} />}
-      {reason === "Off-hire" && <Pick label="Rental" value={f.rentalId} onChange={(e) => { const r = hires.find((x) => x.id === +e.target.value); set({ ...f, rentalId: e.target.value, contents: r ? r.name.split(",")[0] : f.contents, owner: r ? refs.contractors.find((c) => c.id === r.contractorId)?.name ?? "" : f.owner }); }} options={[["", "Not a rental in Loadline"], ...hires.map((r) => [r.id, `${r.name}, ${r.code}`] as [number, string])]} />}
+      {reason === "Off-hire" && <Pick label="Hire" value={f.rentalId} onChange={(e) => { const r = hires.find((x) => x.id === +e.target.value); set({ ...f, rentalId: e.target.value, contents: r ? r.name.split(",")[0] : f.contents, owner: r ? refs.contractors.find((c) => c.id === r.contractorId)?.name ?? "" : f.owner }); }} options={[["", `Not a hire in ${APP_NAME}`], ...hires.map((r) => [r.id, `${r.name}, ${r.code}`] as [number, string])]} />}
       <div className="grid2"><Field label="Unit number" value={f.unitNo} onChange={on("unitNo")} placeholder="TWU-3141" /><Field label="Weight in tonnes" value={f.tonnes} onChange={on("tonnes")} inputMode="decimal" /></div>
       <Field label="Contents" value={f.contents} onChange={on("contents")} placeholder={reason === "Waste" ? "Drill cuttings skip" : "Shaker screens, 4 off"} />
       <div className="grid2"><Suggest label="Owner" options={[...refs.contractors.map((c) => c.name), `${firstWord(b.from)} stock`]} value={f.owner} onChange={on("owner")} />{(moves || reason === "Off-hire") && <Field label="How many" value={f.quantity} onChange={on("quantity")} inputMode="decimal" />}</div>
@@ -105,6 +106,20 @@ export function Sail({ id }: { id: number }) {
       <div className="grid2"><Suggest label="Signed by" options={refs.people.map((p) => p.name)} value={f.by} onChange={on("by")} /><Suggest label="Who receives it" options={refs.people.map((p) => p.name)} value={f.receiver} onChange={on("receiver")} /></div>
       <div className="grid2"><Field label={`Due at ${b.toPort}`} value={f.dueTime} onChange={on("dueTime")} /><Field label="On" value={f.dueOn} onChange={on("dueOn")} /></div>
       <div className="note">{out.length ? `${plural(out.length, "material")} leave${out.length === 1 ? "s" : ""} ${b.from} stock as soon as you sign.` : "Nothing on this load changes your stock yet."}</div>
+    </PopForm>
+  );
+}
+export function Dispose({ id }: { id: number }) {
+  const { refs, act } = useLive();
+  const b = refs.backloads.find((x) => x.id === id), here = b?.lines.filter((l) => l.reason === "Waste" && !l.missing && !l.disposal) ?? [];
+  const [f, set] = useState({ on: dMonthYear(refs.today), by: "", paper: "" }), [off, setOff] = useState<number[]>([]);
+  if (!b || !here.length) return <Gone what="waste" />;
+  const d = parseDate(f.on), lines = here.filter((l) => !off.includes(l.id)).map((l) => l.id);
+  return (
+    <PopForm title="Record disposal" sub={`Waste from ${b.number}`} submit="Record disposal" run={async () => lacks([[f.by, "who took it away"], [f.paper, "the number on the disposal paper"]]) ?? (d ? act("backload.dispose", { id, lines, on: d, by: f.by, paper: f.paper }, { done: "Disposal recorded" }) : "The day is not a real date")}>
+      <div className="list">{here.map((l) => <label key={l.id} className="check"><input type="checkbox" checked={!off.includes(l.id)} onChange={() => setOff(off.includes(l.id) ? off.filter((x) => x !== l.id) : [...off, l.id])} /><span>{l.unitNo}, {l.contents}</span></label>)}</div>
+      <div className="grid2"><Suggest label="Taken away by" options={refs.contractors.map((c) => c.name)} value={f.by} onChange={(e) => set({ ...f, by: e.target.value })} /><Field label="On" value={f.on} onChange={(e) => set({ ...f, on: e.target.value })} /></div>
+      <Field label="Number on the disposal paper" value={f.paper} onChange={(e) => set({ ...f, paper: e.target.value })} />
     </PopForm>
   );
 }

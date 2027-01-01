@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import { randomBytes } from "node:crypto";
 import { Refuse, touch } from "@/actions/engine";
 import { getDb, type DB, type Row } from "@/db";
@@ -25,7 +26,7 @@ const months = (n: number) => plural(n, "month");
 export async function startPayment(s: Session, i: { provider: Provider; months: number; auto: boolean; amount: number }) {
   const db = await getDb(), companyId = s.company.id, { plan, own, state } = await standingOf(db, companyId), key = keyOf(i.provider);
   if (state === "off") throw new Refuse("There is nothing to pay yet");
-  if (state === "free") throw new Refuse("Loadline is free of charge for your company");
+  if (state === "free") throw new Refuse(`${APP_NAME} is free of charge for your company`);
   if (!key) throw new Refuse(`${PROVIDERS[i.provider].name} is not available right now`);
   if (!MONTHS.includes(i.months)) throw new Refuse("Pick how many months to pay for");
   const price = priceOf(plan, i.provider), amount = price.amount * i.months;
@@ -88,11 +89,11 @@ export async function give(tx: DB, c: Charge, card: Card | null) {
   const plan = await readPlan(tx), own = await tx.billing.one({ id: co.id }), span = nextPeriod(plan, own, today(), c.months);
   await tx.billing.put({ id: co.id }, { paidUntil: span.until, day: span.day, told: [], ...(card ? { card } : {}) });
   const saved = card ?? own?.card ?? null, done = (await tx.charges.take({ id: c.id }, { from: span.from, until: span.until }))!;
-  await touch(tx, co.id, { by: null, who: "Loadline", entity: "settings" });
+  await touch(tx, co.id, { by: null, who: APP_NAME, entity: "settings" });
   // The amount stays out of the log, which everyone in the company can read.
-  await tx.activity.add({ companyId: co.id, at: now(), who: "Loadline", whoSub: c.kind === "checkout" ? `Paid by ${c.by}` : c.kind === "renewal" ? "Monthly renewal" : "Support", title: `Loadline is paid until ${dMonthYear(span.until)}`, sub: "Billing", short: "Loadline paid", before: own?.paidUntil ? dMonthYear(own.paidUntil) : null, after: dMonthYear(span.until), kind: c.kind === "renewal" ? "automatic" : "changed", area: "Settings", entity: "settings" });
+  await tx.activity.add({ companyId: co.id, at: now(), who: APP_NAME, whoSub: c.kind === "checkout" ? `Paid by ${c.by}` : c.kind === "renewal" ? "Monthly renewal" : "Support", title: `${APP_NAME} is paid until ${dMonthYear(span.until)}`, sub: "Billing", short: `${APP_NAME} paid`, before: own?.paidUntil ? dMonthYear(own.paidUntil) : null, after: dMonthYear(span.until), kind: c.kind === "renewal" ? "automatic" : "changed", area: "Settings", entity: "settings" });
   await tellPayers(tx, co, () => ({
-    subject: `Receipt: Loadline for ${co.name}`, heading: `Thank you, ${money(c.amount, c.currency)} received`,
+    subject: `Receipt: ${APP_NAME} for ${co.name}`, heading: `Thank you, ${money(c.amount, c.currency)} received`,
     rows: [["Paid for", months(c.months)], ["From", dMonthYear(span.from)], ["Until", dMonthYear(span.until)], ["Paid with", done.how ?? "By hand"], ["Reference", c.reference]],
     text: saved ? `Your ${saved.name} is charged for the next month when this ends. You can stop that at any time on the Billing page.` : "This does not renew by itself. We write to you before it ends.", button: "Open billing",
   }));
@@ -106,7 +107,7 @@ export async function tellPayers(tx: DB, co: Row<"companies">, say: () => Say) {
   const x = say(), url = `${appUrl()}/billing`;
   const mails: Mail[] = (await payers(tx, co.id)).map((u) => ({
     companyId: co.id, to: `${u.name} <${u.email}>`, subject: x.subject,
-    ...letterOf({ company: co.name, heading: x.heading, parts: [{ text: `Hello ${firstWord(u.name)}. ${x.text}` }, ...(x.rows ? [{ title: "Details", rows: x.rows.map(([title, right]) => ({ title, right })) }] : []), { button: x.button, href: url }], foot: "You get this because you can pay for Loadline at your company." }),
+    ...letterOf({ company: co.name, heading: x.heading, parts: [{ text: `Hello ${firstWord(u.name)}. ${x.text}` }, ...(x.rows ? [{ title: "Details", rows: x.rows.map(([title, right]) => ({ title, right })) }] : []), { button: x.button, href: url }], foot: `You get this because you can pay for ${APP_NAME} at your company.` }),
   }));
   if (mails.length) await post(tx, mails);
 }
@@ -118,8 +119,8 @@ async function failed(db: DB, c: Charge, why: string) {
     if (!mine) return tx.charges.one({ id: c.id });
     const co = await tx.companies.one({ id: c.companyId }), s = await standingOf(tx, c.companyId);
     if (co) {
-      await touch(tx, co.id, { by: null, who: "Loadline", entity: "settings" });
-      await tellPayers(tx, co, () => ({ subject: "We could not renew Loadline", heading: "Your card was not charged", text: `We tried to charge ${mine.how ?? "your card"} ${money(c.amount, c.currency)} for the next month of Loadline. The answer was: ${why.replace(/[.\s]+$/, "")}. ${s.state === "locked" ? "Loadline is read-only until it is paid." : s.lockOn ? `You can work as usual until ${dMonthYear(s.lockOn)}. After that Loadline is read-only until it is paid.` : ""} You can pay now, with this card or another one.`, button: "Pay now" }));
+      await touch(tx, co.id, { by: null, who: APP_NAME, entity: "settings" });
+      await tellPayers(tx, co, () => ({ subject: `We could not renew ${APP_NAME}`, heading: "Your card was not charged", text: `We tried to charge ${mine.how ?? "your card"} ${money(c.amount, c.currency)} for the next month of ${APP_NAME}. The answer was: ${why.replace(/[.\s]+$/, "")}. ${s.state === "locked" ? `${APP_NAME} is read-only until it is paid.` : s.lockOn ? `You can work as usual until ${dMonthYear(s.lockOn)}. After that ${APP_NAME} is read-only until it is paid.` : ""} You can pay now, with this card or another one.`, button: "Pay now" }));
     }
     await tellOwners(tx);
     return mine;
@@ -133,7 +134,7 @@ async function renew(db: DB, co: Row<"companies">, own: Row<"billing">, plan: Pl
   const price = priceOf(plan, card.provider, on);
   let c: Charge;
   try {
-    c = await db.charges.add({ companyId: co.id, company: co.name, reference: newReference(), key: `${co.id}:${until}:${before.length}`, provider: card.provider, kind: "renewal", live: card.live, amount: price.amount, currency: price.currency, at: now(), by: "Loadline", email: card.email, how: card.name, customer: card.customer, lookAt: new Date(+now() + 5 * 60000) });
+    c = await db.charges.add({ companyId: co.id, company: co.name, reference: newReference(), key: `${co.id}:${until}:${before.length}`, provider: card.provider, kind: "renewal", live: card.live, amount: price.amount, currency: price.currency, at: now(), by: APP_NAME, email: card.email, how: card.name, customer: card.customer, lookAt: new Date(+now() + 5 * 60000) });
   } catch (e) { if ((e as { code?: number }).code === 11000) return 0; throw e; }
   await charge(db, c, card);
   return 1;
@@ -175,17 +176,17 @@ async function remind(db: DB, co: Row<"companies">, own: Row<"billing"> | null, 
   if (!what || (renews && what === "ended") || own?.told.includes(`${until}:${what}`)) return 0;
   const p = priceOf(plan, own?.card?.provider ?? "paystack", on), price = `${money(p.amount, p.currency)} a month`, lock = dMonthYear(s.lockOn!), last = dMonthYear(until);
   const say: Say = what === "soon"
-    ? renews ? { subject: "Loadline renews soon", heading: `Loadline renews on ${last}`, text: `We charge ${own!.card!.name} ${money(p.amount, p.currency)} for the next month. There is nothing you need to do. You can stop the renewal or use another card on the Billing page.`, button: "Open billing" }
-      : { subject: `Loadline for ${co.name} ends on ${last}`, heading: `${was} ends on ${last}`, text: `Loadline costs ${price} for your whole company. Pay before then and nothing changes for your team.`, button: "Pay now" }
-    : what === "ended" ? { subject: `Loadline for ${co.name} needs a payment`, heading: `${was} ended on ${last}`, text: `Your team can work as usual until ${lock}. From then on Loadline is read-only: everything stays there and can be opened, but nothing can be recorded until it is paid. It costs ${price}.`, button: "Pay now" }
-    : { subject: `Loadline for ${co.name} is read-only`, heading: "Loadline is read-only for now", text: `Nothing has been deleted, and everyone can still open and export your records. Recording starts again the moment you pay. It costs ${price}.`, button: "Pay now" };
+    ? renews ? { subject: `${APP_NAME} renews soon`, heading: `${APP_NAME} renews on ${last}`, text: `We charge ${own!.card!.name} ${money(p.amount, p.currency)} for the next month. There is nothing you need to do. You can stop the renewal or use another card on the Billing page.`, button: "Open billing" }
+      : { subject: `${APP_NAME} for ${co.name} ends on ${last}`, heading: `${was} ends on ${last}`, text: `${APP_NAME} costs ${price} for your whole company. Pay before then and nothing changes for your team.`, button: "Pay now" }
+    : what === "ended" ? { subject: `${APP_NAME} for ${co.name} needs a payment`, heading: `${was} ended on ${last}`, text: `Your team can work as usual until ${lock}. From then on ${APP_NAME} is read-only: everything stays there and can be opened, but nothing can be recorded until it is paid. It costs ${price}.`, button: "Pay now" }
+    : { subject: `${APP_NAME} for ${co.name} is read-only`, heading: `${APP_NAME} is read-only for now`, text: `Nothing has been deleted, and everyone can still open and export your records. Recording starts again the moment you pay. It costs ${price}.`, button: "Pay now" };
   return db.transaction(async (tx) => {
     const b = await tx.billing.one({ id: co.id });
     if (b?.told.includes(`${until}:${what}`)) return 0;
     await tx.billing.put({ id: co.id }, { told: [...(b?.told ?? []), `${until}:${what}`].slice(-12) });
     await tellPayers(tx, co, () => say);
     // Open pages show the new state without being asked.
-    await touch(tx, co.id, { by: null, who: "Loadline", entity: "settings" });
+    await touch(tx, co.id, { by: null, who: APP_NAME, entity: "settings" });
     return 1;
   });
 }
@@ -229,7 +230,7 @@ export async function forgetCard(s: Session) {
     if (!own?.card) throw new Refuse("There is no saved card");
     await tx.billing.set({ id: own.id }, { card: null });
     await touch(tx, own.id, { by: s.user.id, who: s.user.name, entity: "settings" });
-    await tx.activity.add({ companyId: own.id, at: now(), who: s.user.name, whoSub: s.user.role, title: "Monthly renewal of Loadline stopped", sub: "Billing", short: "Renewal stopped", before: own.card.name, after: "No card", kind: "changed", area: "Settings", entity: "settings" });
+    await tx.activity.add({ companyId: own.id, at: now(), who: s.user.name, whoSub: s.user.role, title: `Monthly renewal of ${APP_NAME} stopped`, sub: "Billing", short: "Renewal stopped", before: own.card.name, after: "No card", kind: "changed", area: "Settings", entity: "settings" });
     await tellOwners(tx);
     return own.card;
   });

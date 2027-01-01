@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { useState } from "react";
 import { Icon } from "@/components/icons";
 import { Panel } from "@/components/panel";
@@ -24,7 +25,7 @@ export function Messages({ rows }: ViewOf<"messages">) {
       {sel && <Panel name={`Message from ${sel.name}`} onClose={() => pick("")}>
         <section><h2 className="side-h">{sel.name}</h2><p className="s wrap">{sel.company && <>{sel.company}<br /></>}<a href={`mailto:${sel.email}`}>{sel.email}</a><br />{when(sel.at, today)}</p>{sel.done && <p style={{ marginTop: 8 }}><Pill tone="green">Answered</Pill></p>}</section>
         <section><p className="own-letter">{sel.text}</p>
-          <div className="acts"><a className={`btn${sel.done ? "" : " primary"}`} href={`mailto:${sel.email}?subject=${encodeURIComponent("Your question about Loadline")}&body=${encodeURIComponent(`Hello ${firstWord(sel.name)},\n\n\n\nYou wrote:\n${sel.text.slice(0, 1200)}`)}`}><Icon name="mail" size={14} />Reply by email</a><button className="btn" onClick={() => mark(!sel.done)}>{sel.done ? "Move back to open" : "Mark as answered"}</button></div>
+          <div className="acts"><a className={`btn${sel.done ? "" : " primary"}`} href={`mailto:${sel.email}?subject=${encodeURIComponent(`Your question about ${APP_NAME}`)}&body=${encodeURIComponent(`Hello ${firstWord(sel.name)},\n\n\n\nYou wrote:\n${sel.text.slice(0, 1200)}`)}`}><Icon name="mail" size={14} />Reply by email</a><button className="btn" onClick={() => mark(!sel.done)}>{sel.done ? "Move back to open" : "Mark as answered"}</button></div>
           <p className="s" style={{ marginTop: 10 }}>Reply opens your own email program. Messages are kept for 180 days.</p></section>
       </Panel>}
     </div>

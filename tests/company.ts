@@ -93,7 +93,7 @@ export async function addSampleCompany(db: DB) {
     const [, mud, welding] = rs;
     await tx.history.addAll([
       { ...c, entity: "rental", entityId: mud.id, at: moment("2026-12-26", "16:40"), who: "Dayo Finch", text: "Off-hire moved to 24 December" },
-      { ...c, entity: "rental", entityId: mud.id, at: moment("2026-12-26", "16:40"), who: "Loadline", text: "Marked past off-hire", panel: false },
+      { ...c, entity: "rental", entityId: mud.id, at: moment("2026-12-26", "16:40"), who: "Rigvara", text: "Marked past off-hire", panel: false },
       { ...c, entity: "contractor", entityId: kestrel.id, at: moment("2026-12-05", "10:00"), who: "Sola Hart", text: "Slings and shackles arrived" },
     ]);
 
@@ -245,7 +245,7 @@ export async function addSampleCompany(db: DB) {
       log("2026-12-28", "08:05", "Sola Hart", "Materials", "Backload checked", "BL-0418, waybill WB-70418", "Packed", "Checked", "changed", "Backload", { entity: "backload", entityId: bs[3].id, short: "BL-0418 checked" }),
       log("2026-12-28", "08:20", "Nkem Adu", "Finance", "Exchange rate changed", "Settings", "₦1,490 to $1", "₦1,500 to $1", "changed", "Settings", { entity: "settings", short: "Rate set to ₦1,500", detail: { undo: { action: "settings.rate", payload: { fxRate: 1490 }, label: "Put old rate back" } } }),
       log("2026-12-28", "09:14", "Nkem Adu", "Finance", "Palmcourt Camps due date changed", "Service charges, invoice PC-112", "28 December", "30 December", "changed", "Payments", { entity: "contractor", entityId: palmcourt.id, short: "Palmcourt now due 30 Dec" }),
-      log("2026-12-28", "09:32", "Loadline", "After Ebi Okoro signed BL-0418", "Casing left Okun Alpha", "BL-0418, unit TWU-3126", "14 joints", "0 joints", "automatic", "Inventory", { entity: "backload", entityId: bs[3].id, short: "BL-0418 signed, stock updated" }),
+      log("2026-12-28", "09:32", "Rigvara", "After Ebi Okoro signed BL-0418", "Casing left Okun Alpha", "BL-0418, unit TWU-3126", "14 joints", "0 joints", "automatic", "Inventory", { entity: "backload", entityId: bs[3].id, short: "BL-0418 signed, stock updated" }),
     ]);
 
     // A stock sheet that is ready to import

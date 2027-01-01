@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import { getDb } from "@/db";
 import type { Role } from "@/db/schema";
 import { now } from "@/lib/clock";
@@ -8,7 +9,7 @@ import { once } from "@/lib/once";
 import { Refuse, touch } from "@/actions/engine";
 import { reportPdf } from "@/lib/pdf";
 import { reportXlsx } from "@/lib/xlsx";
-import { REPORTS } from "@/lib/reports";
+import { reportOf } from "@/lib/reports";
 import { nextRun } from "@/lib/schedule";
 import { remind } from "@/actions/money";
 import { buildReport, periodText } from "./report";
@@ -40,19 +41,19 @@ export async function sendReports() {
       const span = covers(x.every, local(x.nextAt).date), copies = new Map<Role, NonNullable<Mail["attachments"]>>(), mails: Mail[] = [];
       for (const email of x.recipients) {
         const role = roleOf(email);
-        if (!role || (role === "Field" && x.report === "statement") || (role === "Finance" && x.report === "backload")) continue;
+        if (!role || (role === "Field" && (x.report === "statement" || x.report === "money")) || (role === "Finance" && x.report === "backload")) continue;
         if (!copies.has(role)) {
-          const r = await once(() => buildReport(seen.role(role), { report: x.report, ...span, siteId: null, showIn: "USD", parts: REPORTS[x.report].parts, contractorId: null }));
+          const r = await once(() => buildReport(seen.role(role, x.side), { report: x.report, ...span, siteId: null, showIn: "USD", parts: reportOf(x.report, x.side).parts, contractorId: null }));
           const name = `${r.title}, ${r.period}`;
           copies.set(role, await Promise.all(x.formats.map(async (f) => ({ filename: `${name}.${f === "PDF" ? "pdf" : "xlsx"}`, content: Buffer.from(f === "PDF" ? await reportPdf(r) : await reportXlsx(r)) }))));
         }
-        const title = REPORTS[x.report].title, period = periodText(span.from, span.to);
+        const title = reportOf(x.report, x.side).title, period = periodText(span.from, span.to);
         mails.push({
           companyId: x.companyId, to: email, subject: `${title}, ${period}`, attachments: copies.get(role),
           ...letterOf({ company: seen.company.name, heading: title, parts: [{ text: `The report for ${period} is attached.` }, { button: "Open reports", href: `${appUrl()}/reports` }], foot: `Change who gets it, or stop it, at ${appUrl()}/reports` }),
         });
       }
-      await db.transaction(async (tx) => { await touch(tx, x.companyId, { by: null, who: "Loadline" }); if (mails.length) await post(tx, mails); await tx.reportRuns.add({ companyId: x.companyId, report: x.report, at, by: "Loadline" }); });
+      await db.transaction(async (tx) => { await touch(tx, x.companyId, { by: null, who: APP_NAME }); if (mails.length) await post(tx, mails); await tx.reportRuns.add({ companyId: x.companyId, report: x.report, at, by: APP_NAME }); });
       sent += mails.length;
     } catch (e) {
       // The turn is given back, so the next try is in ten minutes and not next week.
@@ -77,7 +78,7 @@ export async function sendReminders() {
           const now = await tx.invoices.one({ id: inv.id, remindedOn: inv.remindedOn, dueOn: inv.dueOn });
           if (!now) return 0;
           const mails: Mail[] = [];
-          await touch(tx, companyId, { by: null, who: "Loadline" });
+          await touch(tx, companyId, { by: null, who: APP_NAME });
           await remind({ tx, companyId, mail: (m) => void mails.push({ companyId, ...m }) }, now, con, on, true);
           if (mails.length) await post(tx, mails);
           return mails.length ? 1 : 0;

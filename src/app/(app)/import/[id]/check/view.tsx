@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ImportKind } from "@/db/schema";
@@ -43,11 +44,11 @@ export function Check({ im, rows, names, addPlace }: { im: { id: number; kind: I
     <Top title="Check before you import" sub={im.again ? `${plural(rows.length, "row")} left from the last import` : undefined}><LinkBtn href={im.again ? `/import/${im.id}/done` : `/import/${im.id}/match`}>Back</LinkBtn><button className="btn primary" disabled={busy || !go} onClick={run}>{go ? `Import ${num(go)} ready ${go === 1 ? "row" : "rows"}` : "No rows are ready"}</button></Top>
     <ImportSteps at={3} />
     {error && <section className="strip" role="alert" style={{ borderColor: "#f3cdc8", background: "#fdeeec" }}><p className="error">{error}</p></section>}
-    <section className="sec-row"><div className="figs">{([["Rows in the file", im.total, ""], ["Ready", ready.length, "green"], ["Need a fix", fix.length, "yellow"], ["Already in Loadline", exists.length, "blue"]] as const).map(([label, n, tone]) => <div key={label}><div className="s">{label}</div><div className={`fig ${tone}`}>{num(n)}</div></div>)}</div><span className="grow" />
+    <section className="sec-row"><div className="figs">{([["Rows in the file", im.total, ""], ["Ready", ready.length, "green"], ["Need a fix", fix.length, "yellow"], [`Already in ${APP_NAME}`, exists.length, "blue"]] as const).map(([label, n, tone]) => <div key={label}><div className="s">{label}</div><div className={`fig ${tone}`}>{num(n)}</div></div>)}</div><span className="grow" />
       {hints.length > 0 && <button className="btn" disabled={busy} onClick={() => save(hints.map((r) => ({ row: r.row, field: r.problem!.field, value: r.problem!.suggest! })), `${plural(hints.length, "suggestion")} applied`)}>Apply all suggestions</button>}</section>
     <section className="sec-table" style={{ display: "grid", gap: 8, gridTemplateColumns: "minmax(0, 1fr)" }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}><div className="h"><h2>Rows to look at</h2></div><span className="grow" /><div className="slide"><Seg label="Rows to look at" value={tab} onPick={setTab} items={[["fix", `Need a fix, ${num(fix.length)}`], ["exists", `Already here, ${num(exists.length)}`], ["ready", `Ready, ${num(ready.length)}`]]} /></div></div>
-      {!list.length ? <Empty title={tab === "fix" ? "Nothing needs a fix" : tab === "exists" ? "Nothing in the file is in Loadline yet" : "No rows are ready yet"}>{tab === "fix" && go > 0 ? "You can import every row now." : null}</Empty>
+      {!list.length ? <Empty title={tab === "fix" ? "Nothing needs a fix" : tab === "exists" ? `Nothing in the file is in ${APP_NAME} yet` : "No rows are ready yet"}>{tab === "fix" && go > 0 ? "You can import every row now." : null}</Empty>
         : <div className="scroll"><table className="tbl end rows" style={{ "--h": "56px" } as never}>{tab === "fix" ? <>
           <thead><tr><th style={{ width: "7%" }}>Row</th><th style={{ width: "22%" }}>Item</th><th style={{ width: "29%" }}>Problem</th><th style={{ width: "14%" }}>In your file</th><th style={{ width: "18%" }}>Fix</th><th className="r" style={{ width: "10%" }}><span className="sr">Status</span></th></tr></thead>
           <tbody>{some.map((r) => <tr key={r.row}><th>{r.row}</th><td className="t"><b>{r.item}</b><span className="ph">Row {r.row}. {r.problem!.problem}</span><span className="ph">In your file: {r.problem!.shown}</span></td><td>{r.problem!.problem}</td><td>{r.problem!.shown}</td><td className="ln">{Fix({ r })}</td><td className="r v1">{r.problem!.suggest !== null ? <button className="pill blue" title="Use this" disabled={busy} onClick={() => apply(r, r.problem!.suggest!)}>Suggested</button> : <Pill tone="yellow">Needs you</Pill>}</td></tr>)}</tbody>

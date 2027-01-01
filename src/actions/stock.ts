@@ -1,5 +1,7 @@
+import { APP_NAME } from "@/lib/app";
 import { action, amount, find, id, maybe, nextCode, Refuse, text, z, type Ctx, type Row } from "./engine";
 import { num } from "@/lib/format";
+import { can } from "@/lib/roles";
 
 type Stock = Row<"stock">;
 export const qty = (n: number, unit: string) => `${num(n, 2)} ${unit}`;
@@ -9,11 +11,15 @@ const place = (c: Ctx, siteId: number) => {
   return s;
 };
 /** Changes what is on hand and writes the movement. */
-export async function move(c: Ctx, s: Stock, by: number, m: { movement: string; note: string; reference?: string | null; title?: string; by?: string }) {
+export async function move(c: Ctx, s: Stock, by: number, m: { movement: string; note: string; reference?: string | null; title?: string; by?: string; /** A manager said it may go below zero, and why. */ below?: string | null }) {
   const onHand = Math.round((s.onHand + by) * 1000) / 1000;
-  if (onHand < 0) throw new Refuse(`Only ${qty(s.onHand, s.unit)} of ${s.shortName.toLowerCase()} on hand`);
+  if (onHand < 0) {
+    const boss = can(c.s.user.role, "Inventory", "Full");
+    if (!m.below) throw new Refuse(`Only ${qty(s.onHand, s.unit)} of ${s.shortName.toLowerCase()} on hand${boss ? ". Give a reason to go below zero." : ""}`, 400, boss ? { kind: "below" } : undefined);
+    if (!boss) throw new Refuse("Only a manager can let stock go below zero", 403);
+  }
   const who = m.by ?? c.s.user.name;
-  await c.tx.stock.set({ id: s.id }, { onHand, changedAt: c.at, changedBy: who === "Automatic" ? "Loadline" : who, changeNote: m.note });
+  await c.tx.stock.set({ id: s.id }, { onHand, changedAt: c.at, changedBy: who === "Automatic" ? APP_NAME : who, changeNote: m.note });
   await c.tx.movements.add({ companyId: c.companyId, stockId: s.id, title: m.title ?? s.shortName, movement: m.movement, note: m.note, reference: m.reference, quantity: by, by: who, at: c.at });
   return onHand;
 }
@@ -49,14 +55,14 @@ export const stockActions = {
   }),
   "stock.issue": action({
     need: ["Inventory", "Edit"],
-    input: z.object({ id, quantity: amount("the quantity"), toSiteId: id.nullish(), to: maybe(120) }),
+    input: z.object({ id, quantity: amount("the quantity"), toSiteId: id.nullish(), to: maybe(120), below: maybe(300) }),
     async run(c, i) {
       const s = await find(c, "stock", i.id, "The material");
       if (i.toSiteId === s.siteId) throw new Refuse("It is already at this site");
       const to = i.toSiteId ? place(c, i.toSiteId) : null;
       if (!to && !i.to) throw new Refuse("Fill in who it goes to");
       const movement = to ? `Sent to ${to.name}` : `Issued to ${i.to}`;
-      const after = await move(c, s, -i.quantity, { movement, note: to ? `${num(i.quantity, 2)} sent to ${to.name}` : `Issued ${qty(i.quantity, s.unit)} to ${i.to}` });
+      const after = await move(c, s, -i.quantity, { below: i.below, movement, note: to ? `${num(i.quantity, 2)} sent to ${to.name}` : `Issued ${qty(i.quantity, s.unit)} to ${i.to}` });
       if (to) {
         const there = await c.tx.stock.find({ companyId: c.companyId, siteId: to.id });
         await c.tx.deliveries.add({
@@ -64,7 +70,7 @@ export const stockActions = {
           quantity: i.quantity, unit: s.unit, supplier: place(c, s.siteId).name, dueOn: c.on, status: "expected",
         });
       }
-      await c.log({ title: `${s.shortName} ${to ? "sent to " + to.name : "issued"}`, sub: to ? `Inventory, from ${place(c, s.siteId).name}` : `Inventory, to ${i.to}`, short: `${s.shortName} ${to ? "sent to " + to.name : "issued"}`, before: qty(s.onHand, s.unit), after: qty(after, s.unit), kind: "changed", area: "Inventory", entity: "stock", entityId: s.id });
+      await c.log({ title: `${s.shortName} ${to ? "sent to " + to.name : "issued"}`, sub: to ? `Inventory, from ${place(c, s.siteId).name}` : `Inventory, to ${i.to}`, short: `${s.shortName} ${to ? "sent to " + to.name : "issued"}`, before: qty(s.onHand, s.unit), after: qty(after, s.unit), kind: "changed", area: "Inventory", entity: "stock", entityId: s.id, detail: after < 0 ? { reason: `Below zero: ${i.below}` } : undefined });
       return { onHand: after };
     },
   }),

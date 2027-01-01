@@ -1,4 +1,4 @@
-/** The stock sheet in the import screens: 248 rows, 12 that need a fix and 5 already in Loadline. */
+/** The stock sheet in the import screens: 248 rows, 12 that need a fix and 5 already in Rigvara. */
 export const SAMPLE_FILE = "Okun stock 2026.xlsx";
 export const SAMPLE_SHEET = "Stock";
 export const SAMPLE_COLUMNS = ["Item description", "S/N", "Loc", "Qty", "Min lvl", "Date in", "Remarks"];

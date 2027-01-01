@@ -1,9 +1,9 @@
-// Keeps the pages and files Loadline needs when there is no connection.
+// Keeps the pages and files the app needs when there is no connection.
 // Changes are never kept here: they wait in IndexedDB and are sent by the page.
 const FILES = "files-1", PAGES = "pages";
-const CORE = ["/overview", "/calendar", "/rentals", "/inventory", "/ago", "/backload", "/contractors", "/files", "/activity", "/sync"];
+const CORE = ["/overview", "/calendar", "/rentals", "/equipment", "/tickets", "/requests", "/inventory", "/inventory/counts", "/ago", "/backload", "/savings", "/contractors", "/files", "/activity", "/sync"];
 // Nothing of these is kept: the public pages, and above all the owner's dashboard.
-const PUBLIC = /^\/($|(sign-in|set-up|forgot|join|reset|product|pricing|billing|security|help|contact|privacy|terms|owner)(\/|$))/;
+const PUBLIC = /^\/($|(sign-in|set-up|second-step|confirm|hire|quote|forgot|join|reset|product|pricing|billing|security|help|contact|privacy|terms|owner)(\/|$))/;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
@@ -29,7 +29,7 @@ async function page(req) {
     return r;
   } catch {
     const pages = await caches.open(PAGES);
-    return (await pages.match(key(req.url))) || (await pages.match(key(req.url), { ignoreSearch: true })) || new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>No connection, Loadline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#e8f1f8;color:#0c2437;font:15px/1.5 system-ui,sans-serif}main{max-width:340px;padding:24px}h1{font-size:20px;margin:0 0 8px}a{color:#02679f;font-weight:600}</style><main><h1>This page is not saved on this computer</h1><p>It opens again when the connection is back. Nothing you recorded has been lost.</p><p><a href="/inventory">Inventory</a> &nbsp; <a href="/overview">Overview</a></p></main></html>`, { status: 503, headers: { "content-type": "text/html; charset=utf-8" } });
+    return (await pages.match(key(req.url))) || (await pages.match(key(req.url), { ignoreSearch: true })) || new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>No connection</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#e8f1f8;color:#0c2437;font:15px/1.5 system-ui,sans-serif}main{max-width:340px;padding:24px}h1{font-size:20px;margin:0 0 8px}a{color:#02679f;font-weight:600}</style><main><h1>This page is not saved on this computer</h1><p>It opens again when the connection is back. Nothing you recorded has been lost.</p><p><a href="/inventory">Inventory</a> &nbsp; <a href="/overview">Overview</a></p></main></html>`, { status: 503, headers: { "content-type": "text/html; charset=utf-8" } });
   }
 }
 self.addEventListener("fetch", (e) => {

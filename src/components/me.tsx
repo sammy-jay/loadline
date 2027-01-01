@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import { useLive } from "./live";
 import { forget } from "@/lib/offline";
 import { initials } from "@/lib/format";
+import { roleName } from "@/lib/sides";
 import { signOut } from "@/actions/auth";
 
 /** Signs out, after a warning when something has not been sent yet. */
@@ -21,7 +22,7 @@ export function SignOut() {
 
 /** Your own mark: solid blue and always last, so it is never mistaken for a colleague. */
 export function Me() {
-  const { refs: { user, company } } = useLive();
+  const { refs: { user, company, side } } = useLive();
   const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -33,7 +34,7 @@ export function Me() {
     <div className="mine" ref={box}>
       <button className="mine-btn" aria-expanded={open} aria-label={`Your account, ${user.name}`} title={`You, ${user.name}`} onClick={() => setOpen(!open)}><span className="avatar you">{initials(user.name)}</span></button>
       {open && <div className="mine-menu">
-        <div className="mine-head"><span className="avatar you">{initials(user.name)}</span><span className="min0"><b className="clip">{user.name}</b><span className="s">You, {user.role}</span><span className="s clip">{company.name}</span></span></div>
+        <div className="mine-head"><span className="avatar you">{initials(user.name)}</span><span className="min0"><b className="clip">{user.name}</b><span className="s">You, {roleName(user.role, side)}</span><span className="s clip">{company.name}</span></span></div>
         <Link href="/settings" onClick={() => setOpen(false)}><Icon name="settings" size={15} />Settings</Link>
         <Link href="/sync" onClick={() => setOpen(false)}><Icon name="offline" size={15} />Offline copy</Link>
         <SignOut />

@@ -30,7 +30,7 @@ it("says what changed and who is here to everyone in the company, and to nobody 
   room.leave(); far.leave();
 });
 it("reads every page the same way through the page and through the address", async () => {
-  const s = await x.as("tari"), ids: Partial<Record<ViewName, string>> = { backload: String((await x.db.backloads.one({}))!.id), contractor: String((await x.db.contractors.one({}))!.id), file: String((await x.db.files.one({}))!.id) };
+  const s = await x.as("tari"), ids: Partial<Record<ViewName, string>> = { backload: String((await x.db.backloads.one({}))!.id), contractor: String((await x.db.contractors.one({}))!.id), file: String((await x.db.files.one({}))!.id), bill: String((await x.db.invoices.one({}))!.id) };
   for (const name of Object.keys(views) as ViewName[]) {
     if (name === "overview") continue; // It reads a cookie, so it only works inside a request.
     const seen = await once(() => readView(s, name, { id: ids[name] }));

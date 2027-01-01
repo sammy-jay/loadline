@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import type { DB } from "@/db";
 import type { Entity, Message } from "@/db/schema";
 import { letterHtml } from "./letter";
@@ -10,7 +11,7 @@ export const appUrl = () => (process.env.APP_URL || "http://localhost:3000").rep
 /** The mailbox emails go out from, or null when none is connected yet. */
 export function mailbox() {
   const { SMTP_HOST: host, SMTP_USER: user, SMTP_PASS: pass } = process.env, port = Number(process.env.SMTP_PORT) || 465;
-  return host && user && pass ? { host, port, user, pass, from: process.env.MAIL_FROM || `Loadline <${user}>` } : null;
+  return host && user && pass ? { host, port, user, pass, from: process.env.MAIL_FROM || `${APP_NAME} <${user}>` } : null;
 }
 const addresses = (to: string) => to.match(/[^\s,;<>"]+@[^\s,;<>"]+/g);
 

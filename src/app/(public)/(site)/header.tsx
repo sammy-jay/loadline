@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -26,19 +27,19 @@ export function SiteHeader({ inside }: { inside: boolean }) {
   return (
     <header className="land-top" ref={box}>
       <div className="top-in">
-        <Link href="/" className="door-brand" onClick={() => setOpen("")}><Mark size={22} />Loadline</Link>
+        <Link href="/" className="door-brand" onClick={() => setOpen("")}><Mark size={22} />{APP_NAME}</Link>
         <nav className="top-nav" aria-label="Site">
           <button aria-expanded={open === "product"} aria-controls="menu-product" onClick={() => flip("product")} className={path.startsWith("/product") ? "here" : undefined}>Product<Icon name="down" size={15} /></button>
           {REST.map(([href, text]) => <Link key={href} href={href} aria-current={here(href)}>{text}</Link>)}
         </nav>
-        <div className="top-acts">{inside ? <Link className="cta small" href="/overview">Open Loadline</Link> : <><Link className="top-sign" href="/sign-in">Sign in</Link><Link className="cta small" href="/set-up">Set up your company</Link></>}</div>
+        <div className="top-acts">{inside ? <Link className="cta small" href="/overview">Open {APP_NAME}</Link> : <><Link className="top-sign" href="/sign-in">Sign in</Link><Link className="cta small" href="/set-up">Set up your company</Link></>}</div>
         <button className="burger" aria-expanded={open === "all"} aria-controls="menu-all" aria-label={open === "all" ? "Close menu" : "Open menu"} onClick={() => flip("all")}><Icon name={open === "all" ? "close" : "menu"} size={22} /></button>
       </div>
       <div className="mega" id="menu-product" hidden={open !== "product"}>{areas}</div>
       <nav className="sheet-menu" id="menu-all" aria-label="Menu" hidden={open !== "all"}>
         {areas}
         <div className="sheet-rest">{REST.map(([href, text]) => <Link key={href} href={href} aria-current={here(href)} onClick={() => setOpen("")}>{text}</Link>)}</div>
-        <div className="ctas">{inside ? <Link className="cta" href="/overview">Open Loadline</Link> : <><Link className="cta" href="/set-up">Set up your company</Link><Link className="cta ghost" href="/sign-in">Sign in</Link></>}</div>
+        <div className="ctas">{inside ? <Link className="cta" href="/overview">Open {APP_NAME}</Link> : <><Link className="cta" href="/set-up">Set up your company</Link><Link className="cta ghost" href="/sign-in">Sign in</Link></>}</div>
       </nav>
     </header>
   );

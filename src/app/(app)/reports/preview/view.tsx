@@ -8,11 +8,12 @@ import { useRefs } from "@/components/live";
 import { Top } from "@/components/top";
 import { Field, Head, LinkBtn, Pick, PopLink } from "@/components/ui";
 import { monthName, parseDate, dMonthYear } from "@/lib/dates";
-import { PARTS, REPORTS, type Part } from "@/lib/reports";
+import { reportOf, type Part } from "@/lib/reports";
+import { words } from "@/lib/sides";
 
 type Choices = ReportOptions & { period: string };
-export function Preview({ r, o, hidden, months, title }: { r: Report; o: Choices; hidden: string[]; months: string[]; title: string }) {
-  const { sites, company, contractors, can } = useRefs();
+export function Preview({ r, o, picks, months, title }: { r: Report; o: Choices; picks: [Part, string][]; months: string[]; title: string }) {
+  const { sites, company, contractors, can, side } = useRefs();
   const router = useRouter();
   const [busy, start] = useTransition();
   const [parts, setParts] = useState<Part[]>(o.parts);
@@ -24,11 +25,11 @@ export function Preview({ r, o, hidden, months, title }: { r: Report; o: Choices
     if (n.siteId) q.set("site", String(n.siteId));
     if (n.contractorId) q.set("contractor", String(n.contractorId));
     if (n.showIn !== "USD") q.set("money", n.showIn);
-    if (n.parts.join() !== REPORTS[n.report].parts.join()) q.set("parts", n.parts.join(","));
+    if (n.parts.join() !== reportOf(n.report, side).parts.join()) q.set("parts", n.parts.join(","));
     return q.toString();
   };
   const go = (x: Partial<Choices>) => start(() => router.replace(`/reports/preview?${query(x)}`, { scroll: false }));
-  const tick = (p: Part) => { const next = (Object.keys(PARTS) as Part[]).filter((x) => (x === p ? !parts.includes(p) : parts.includes(x))); setParts(next); go({ parts: next }); };
+  const tick = (p: Part) => { const next = picks.map(([x]) => x).filter((x) => (x === p ? !parts.includes(p) : parts.includes(x))); setParts(next); go({ parts: next }); };
   const setDay = () => {
     const from = parseDate(dates!.from), to = parseDate(dates!.to);
     if (!from || !to) return setError("Type both dates, such as 1 December 2026");
@@ -44,10 +45,10 @@ export function Preview({ r, o, hidden, months, title }: { r: Report; o: Choices
           <Pick label="Period" value={dates ? "dates" : o.period} onChange={(e) => { const v = e.target.value; setError(""); if (v === "dates") setDates({ from: dMonthYear(o.from), to: dMonthYear(o.to) }); else { setDates(null); go({ period: v }); } }}
             options={[...(months.some((m) => m.startsWith(o.period)) || o.period === "7d" || o.period === "dates" ? [] : [[o.period, `${monthName(`${o.period}-01`)} ${o.period.slice(0, 4)}`] as [string, string]]), ...months.map((m): [string, string] => [m.slice(0, 7), `${monthName(m)} ${m.slice(0, 4)}`]), ["7d", "Last 7 days"], ["dates", "Choose dates"]]} />
           {dates && <form onSubmit={(e) => { e.preventDefault(); setDay(); }} style={{ display: "grid", gap: 10 }}><Field label="From" value={dates.from} onChange={(e) => setDates({ ...dates, from: e.target.value })} /><Field label="To" value={dates.to} onChange={(e) => setDates({ ...dates, to: e.target.value })} />{error && <p className="error" role="alert">{error}</p>}<button className="btn">Use these dates</button></form>}
-          <Pick label="Sites" value={o.siteId ?? ""} onChange={(e) => go({ siteId: +e.target.value || null })} options={[["", `All of ${company.field}`], ...[...sites].sort((a, b) => (a.kind === b.kind ? a.id - b.id : a.kind === "field" ? -1 : 1)).map((s): [number, string] => [s.id, s.name])]} />
-          {can.seeMoney && (o.report === "statement" || o.contractorId) && <Pick label="Contractor" value={o.contractorId ?? ""} onChange={(e) => go({ contractorId: +e.target.value || null })} options={[["", "Everyone, one page each"], ...contractors.map((c): [number, string] => [c.id, c.name])]} />}
+          {side === "in" && <Pick label="Sites" value={o.siteId ?? ""} onChange={(e) => go({ siteId: +e.target.value || null })} options={[["", `All of ${company.field}`], ...[...sites].sort((a, b) => (a.kind === b.kind ? a.id - b.id : a.kind === "field" ? -1 : 1)).map((s): [number, string] => [s.id, s.name])]} />}
+          {can.seeMoney && (o.report === "statement" || o.contractorId) && <Pick label={words(side).party} value={o.contractorId ?? ""} onChange={(e) => go({ contractorId: +e.target.value || null })} options={[["", "Everyone, one page each"], ...contractors.map((c): [number, string] => [c.id, c.name])]} />}
           <Pick label="Show money in" value={o.showIn} onChange={(e) => go({ showIn: e.target.value as Choices["showIn"] })} options={[["USD", "US dollars"], ["NGN", "Naira"], ["billed", "As billed"]]} />
-          <div><div className="b" style={{ marginBottom: 4 }}>Include</div>{(Object.entries(PARTS) as [Part, string][]).filter(([p]) => !hidden.includes(p)).map(([p, label]) => <label key={p} className="check"><input type="checkbox" checked={parts.includes(p)} onChange={() => tick(p)} />{label}</label>)}</div>
+          <div><div className="b" style={{ marginBottom: 4 }}>Include</div>{picks.map(([p, label]) => <label key={p} className="check"><input type="checkbox" checked={parts.includes(p)} onChange={() => tick(p)} />{label}</label>)}</div>
         </div>
       </section></div>
       <div className="desk grow min0" aria-busy={busy} style={{ opacity: busy ? 0.6 : 1 }}>{r.pages.map((blocks, n) => (

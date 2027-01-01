@@ -1,9 +1,10 @@
+import { APP_NAME } from "@/lib/app";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHead } from "../parts";
 import { ContactForm } from "./form";
 
-export const metadata: Metadata = { title: "Contact", description: "Ask a question about Loadline.", alternates: { canonical: "/contact" } };
+export const metadata: Metadata = { title: "Contact", description: `Ask a question about ${APP_NAME}.`, alternates: { canonical: "/contact" } };
 export default function Page() {
   const mail = process.env.CONTACT_EMAIL;
   return <>

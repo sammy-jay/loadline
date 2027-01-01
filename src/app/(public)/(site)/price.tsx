@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import Link from "next/link";
 import { cache } from "react";
 import { getDb } from "@/db";
@@ -24,7 +25,7 @@ export async function PriceCard() {
         <li><b>Set-up fee</b><em>None</em></li>
       </ul>
       {!on && <p className="price-now">Nobody is charged yet. We write to you before that starts, and your free days begin then.</p>}
-      <Link className="cta solid" href={inside ? "/overview" : "/set-up"}>{inside ? "Open Loadline" : "Set up your company"}</Link>
+      <Link className="cta solid" href={inside ? "/overview" : "/set-up"}>{inside ? `Open ${APP_NAME}` : "Set up your company"}</Link>
     </div>
   );
 }

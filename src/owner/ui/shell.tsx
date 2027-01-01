@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -28,7 +29,7 @@ export function OwnerNav() {
     ["", [["/owner", "Overview", "overview"]]],
     ["Clients", [["/owner/companies", "Companies", "building", shell.companies.length || undefined], ["/owner/people", "People", "team"], ["/owner/billing", "Billing", "card"]]],
     ["Contact", [["/owner/messages", "Messages", "message", shell.letters || undefined], ["/owner/notices", "Notices", "horn"], ["/owner/emails", "Emails", "mail"]]],
-    ["Loadline", [["/owner/log", "Owner log", "history"], ["/owner/settings", "Settings", "settings"]]],
+    [APP_NAME, [["/owner/log", "Owner log", "history"], ["/owner/settings", "Settings", "settings"]]],
   ];
   const here = (href: string) => (href === "/owner" ? path === href : path === href || path.startsWith(href + "/"));
   const quick: Item[] = [["/owner", "Overview", "overview"], ["/owner/companies", "Companies", "building"], ["/owner/people", "People", "team"], ["/owner/messages", "Messages", "message", shell.letters || undefined]];
@@ -40,7 +41,7 @@ export function OwnerNav() {
     {open && <div className="side-veil" />}
     <div ref={box} className={`side${small ? " small" : ""}${open ? " open" : ""}`} onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}>
       <div className="brand">
-        <span className="logo"><Mark /></span><span className="grow min0"><b>Loadline</b><span className="s">Owner</span></span>
+        <span className="logo"><Mark /></span><span className="grow min0"><b>{APP_NAME}</b><span className="s">Owner</span></span>
         <button className="side-close" aria-label="Close menu" onClick={() => setOpen(false)}><Icon name="close" size={18} /></button>
       </div>
       <nav aria-label="Main">{groups.map(([group, items]) => (
@@ -64,7 +65,7 @@ export function OwnerTop({ title, sub, crumb, children }: { title: string; sub?:
         <div className="top-who"><div className="mine" ref={box}>
           <button className="mine-btn" aria-expanded={open} aria-label={`Your account, ${me.name}`} title={`You, ${me.name}`} onClick={() => setOpen(!open)}>{mark}</button>
           {open && <div className="mine-menu">
-            <div className="mine-head">{mark}<span className="min0"><b className="clip">{me.name}</b><span className="s">You, owner of Loadline</span><span className="s clip">{me.email}</span></span></div>
+            <div className="mine-head">{mark}<span className="min0"><b className="clip">{me.name}</b><span className="s">You, owner of {APP_NAME}</span><span className="s clip">{me.email}</span></span></div>
             <Link href="/owner/settings" onClick={() => setOpen(false)}><Icon name="settings" size={15} />Settings</Link>
             <form action={ownerSignOut}><button><Icon name="signOut" size={15} />Sign out</button></form>
           </div>}

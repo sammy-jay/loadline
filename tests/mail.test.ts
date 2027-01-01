@@ -59,13 +59,13 @@ it("sends the morning summary once, at the time each person picked", async () =>
   expect((await x.db.messages.one({ subject: "Tuesday: 10 things waiting, Marlin Ridge Energy" })) ?? (await x.db.messages.one({}, { id: -1 }))).toMatchObject({ to: "Tari Briggs <tari@marlinridge.example>" });
 });
 describe("sending", () => {
-  const letter = (to: string) => ({ companyId: 1, to, subject: `For ${to}`, body: "Hello\n\nLoadline" });
+  const letter = (to: string) => ({ companyId: 1, to, subject: `For ${to}`, body: "Hello\n\nRigvara" });
   it("keeps emails without sending them while no mailbox is connected", async () => {
     expect(await post(x.db, [letter("one@b.example")])).toBe("kept");
     expect(await deliver(x.db)).toEqual({ sent: 0, failed: 0 });
   });
   it("sends what waits, tries again after trouble, and gives up on an address that does not exist", async () => {
-    Object.assign(process.env, { SMTP_HOST: "127.0.0.1", SMTP_PORT: String(box.port), SMTP_USER: "alerts@b.example", SMTP_PASS: "secret", MAIL_FROM: "Loadline <alerts@b.example>" });
+    Object.assign(process.env, { SMTP_HOST: "127.0.0.1", SMTP_PORT: String(box.port), SMTP_USER: "alerts@b.example", SMTP_PASS: "secret", MAIL_FROM: "Rigvara <alerts@b.example>" });
     expect(await post(x.db, [letter("Two <two@b.example>"), letter("nowhere@b.example")])).toBe("waiting");
     expect(await Promise.all([deliver(x.db), deliver(x.db)]).then((r) => r.reduce((n, d) => n + d.sent, 0))).toBe(1);
     expect(box.got.map((m) => m.to)).toEqual([["two@b.example"]]);

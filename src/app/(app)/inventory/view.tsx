@@ -66,6 +66,7 @@ export function Inventory({ rows, moves, movedToday, received }: { rows: Row[]; 
   const places = sites.filter((s) => all.some((r) => r.siteId === s.id));
   return <>
     <Top title="Inventory">
+      <LinkBtn href="/inventory/counts"><Icon name="check" size={14} />Stock counts</LinkBtn><LinkBtn href="/labels" className="wide-only">QR labels</LinkBtn>
       {can.inventory && <><LinkBtn href="/import?kind=inventory"><Icon name="sheet" size={14} />Import</LinkBtn><PopLink m="add-stock" className="btn primary"><Icon name="plus" size={14} />Add stock</PopLink></>}
     </Top>
     {!online && <section className="strip" role="status"><I name="offline" tone="dark-yellow" /><p><b>Working offline.</b> {savedAt ? `Saved copy from ${savedAt}. ` : ""}Changes are sent when the connection is back.</p><LinkBtn href="/sync">{waiting.length} waiting</LinkBtn></section>}

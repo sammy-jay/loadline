@@ -2,7 +2,7 @@ import type { ChangeStream } from "mongodb";
 import { getDb } from "@/db";
 import type { Presence, Pulse } from "@/db/schema";
 
-/** Someone with Loadline open. One entry for each tab. */
+/** Someone with the app open. One entry for each tab. */
 export type Someone = { tab: string; user: number; name: string; path: string; pop: string };
 export type Changed = { rev: number; by: number | null; who: string; entity: string | null; id: number | null };
 type Line = { companyId: number; say(event: "change" | "here", data: unknown): void };

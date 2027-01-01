@@ -19,6 +19,14 @@ describe("receiving a backload", () => {
     expect(await of(missing.toStockId!)).toBe(r0);
     expect((await x.db.rentals.find({ id: welding.rentalId! }))[0].returnedOn).toBe("2026-12-28");
     await x.refused("sola", "backload.receive", { id: b.id, receivedBy: "Sola Hart" }, /already received/);
+    // Waste is followed until someone writes down who took it away.
+    const waste = lines.filter((l) => l.reason === "Waste" && l.id !== missing.id), paper = { id: b.id, lines: waste.map((l) => l.id), on: "2026-12-28", by: "Brightwater Waste", paper: "DP-7781" };
+    await x.refused("nkem", "backload.dispose", paper, /role/);
+    await x.refused("sola", "backload.dispose", { ...paper, on: "2026-12-27" }, /before it was received/);
+    await x.refused("sola", "backload.dispose", { ...paper, lines: [casing.id] }, /not waste/);
+    await x.act("sola", "backload.dispose", paper);
+    expect(await x.db.backloadLines.one({ id: waste[0].id })).toMatchObject({ disposal: { on: "2026-12-28", by: "Brightwater Waste", paper: "DP-7781" }, outcome: "Disposed of by Brightwater Waste" });
+    await x.refused("sola", "backload.dispose", paper, /already taken away/);
   });
   it("takes a new load from packing to the yard", async () => {
     const [yard, rig] = (await x.as("sola")).sites;

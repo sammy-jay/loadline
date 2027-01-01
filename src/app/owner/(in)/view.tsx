@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import Link from "next/link";
 import { useState } from "react";
 import { Head, I, Kpi, Log } from "@/components/ui";
@@ -16,7 +17,7 @@ export function Overview({ figures: f, needs, days, newest, log }: ViewOf<"overv
   const { shell: { today } } = useOwner(), [all, setAll] = useState(false), some = all || needs.length <= 6 ? needs : needs.slice(0, 5);
   const total = days.reduce((n, d) => n + d.n, 0), axis = scale(Math.max(...days.map((d) => d.n)));
   return <>
-    <OwnerTop title={`${weekday(today)} ${dMonth(today)}`} sub="Every company on Loadline" />
+    <OwnerTop title={`${weekday(today)} ${dMonth(today)}`} sub={`Every company on ${APP_NAME}`} />
     <section className="kpis">
       <Kpi label="Companies" value={num(f.companies)} note={f.paused ? `${f.paused} paused` : f.fresh ? `${f.fresh} joined in 30 days` : ""} />
       <Kpi label="People" value={num(f.people)} note={`${num(f.week)} seen this week`} />
@@ -31,7 +32,7 @@ export function Overview({ figures: f, needs, days, newest, log }: ViewOf<"overv
           {some.length < needs.length && <button className="link more-link" onClick={() => setAll(true)}>Show all {needs.length}</button>}
         </section>
         <section className="sec">
-          <Head title="How much Loadline is used" />
+          <Head title={`How much ${APP_NAME} is used`} />
           <p className="m">Changes people recorded each day, over all companies.</p>
           {total ? <div className="own-chart"><div className="use-chart" role="img" aria-label={`Changes recorded each day. ${days.map((d) => `${wdm(d.on)} ${num(d.n)}`).join(", ")}`}>
             {[4, 3, 2, 1, 0].map((n) => <div key={n} className="rule" style={{ bottom: `${n * 25}%` }}><span>{num((axis / 4) * n)}</span></div>)}

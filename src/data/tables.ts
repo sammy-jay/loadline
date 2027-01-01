@@ -1,4 +1,5 @@
 import { getDb, type Row } from "@/db";
+import type { Side } from "@/db/schema";
 import { reader } from "@/lib/once";
 import { addDays, dm, local } from "@/lib/dates";
 import { now, today } from "@/lib/clock";
@@ -15,12 +16,27 @@ export type HistoryRow = Row<"history">;
 export type ActivityRow = Row<"activity">;
 export type MovementRow = Row<"movements">;
 
-export type RentalRow = Row<"rentals"> & { contractor: string; contractorShort: string; contractNo: string };
-export const getRentals = reader(async (companyId: number): Promise<RentalRow[]> => {
+/** Records from before there were two sides say nothing, and belong to "in". */
+export const of = (side: Side) => (side === "in" ? { $ne: "out" as const } : ("out" as const));
+export type RentalRow = Omit<Row<"rentals">, "countLast" | "breakdownPct"> & {
+  contractor: string; contractorShort: string; contractNo: string;
+  /** What counts for this hire, from itself, its contract or the company. */ countLast: boolean; breakdownPct: number;
+  /** The last day both sides agreed on, while that day is still to come. */ agreedOff: string | null;
+};
+/** Hires of one side: "in" is what the company pays for, "out" what it is paid for. */
+export const getRentals = reader(async (companyId: number, side: Side = "in"): Promise<RentalRow[]> => {
   const db = await getDb();
-  const [rows, cons] = await Promise.all([db.rentals.find({ companyId }, { sort: { endOn: 1, id: 1 } }), db.contractors.find({ companyId })]);
+  const on = today(), [rows, cons, co] = await Promise.all([db.rentals.find({ companyId, side: of(side) }, { sort: { endOn: 1, id: 1 } }), db.contractors.find({ companyId, side: of(side) }), db.companies.one({ id: companyId })]);
   const by = new Map(cons.map((c) => [c.id, c]));
-  return rows.map((r) => { const c = by.get(r.contractorId); return { ...r, contractor: c?.name ?? "", contractorShort: c?.shortName ?? "", contractNo: c?.contractNo ?? "" }; });
+  return rows.map((r) => {
+    const c = by.get(r.contractorId), agreedOff = r.returnedOn && r.returnedOn > on ? r.returnedOn : null;
+    return {
+      ...r, countLast: r.countLast ?? c?.countLast ?? co?.countLast ?? true, breakdownPct: r.breakdownPct ?? c?.breakdownPct ?? 0, agreedOff,
+      // An agreed day that is still to come: it runs until then. A cancelled hire is over, and costs nothing.
+      returnedOn: agreedOff ? null : r.returnedOn ?? (r.cancelledAt ? local(r.cancelledAt).date : null), endOn: agreedOff ?? r.endOn,
+      contractor: c?.name ?? "", contractorShort: c?.shortName ?? "", contractNo: c?.contractNo ?? "",
+    };
+  });
 });
 
 export type InvoiceRow = Row<"invoices"> & { paid: number; balance: number; paidOn: string | null };
@@ -30,11 +46,12 @@ export type ContractorRow = Row<"contractors"> & {
   next: InvoiceRow | null;
   invoices: InvoiceRow[];
 };
-export const getContractors = reader(async (companyId: number): Promise<ContractorRow[]> => {
+export const getContractors = reader(async (companyId: number, side: Side = "in"): Promise<ContractorRow[]> => {
   const db = await getDb();
   const [cons, invs, pays] = await Promise.all([
-    db.contractors.find({ companyId }, { sort: { id: 1 } }),
-    db.invoices.find({ companyId }, { sort: { dueOn: 1, id: 1 } }),
+    db.contractors.find({ companyId, side: of(side) }, { sort: { id: 1 } }),
+    // Drafts and cancelled ones are not owed by anyone.
+    db.invoices.find({ companyId, status: { $nin: ["draft", "void"] } }, { sort: { dueOn: 1, id: 1 } }),
     db.payments.find({ companyId }, { sort: { paidOn: 1 } }),
   ]);
   const rows = cons.map((c) => {

@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon, Mark, type IconName } from "./icons";
 import { useLive } from "./live";
 import { SignOut } from "./me";
 import { initials } from "@/lib/format";
 import { can } from "@/lib/roles";
+import { roleName, words, type PageKey } from "@/lib/sides";
 
 /** A tablet held upright has no room for the wide menu, so it shows icons there. */
 const TIGHT = "(min-width: 701px) and (max-width: 1000px)";
@@ -17,7 +18,7 @@ type Item = [href: string, label: string, icon: IconName, count?: number];
 export const useTight = () => useSyncExternalStore(onTight, () => matchMedia(TIGHT).matches, () => false);
 
 export function Nav({ small: startSmall }: { small: boolean }) {
-  const { refs, online, waiting } = useLive();
+  const { refs, act, online, waiting } = useLive(), router = useRouter(), [turning, setTurning] = useState(false);
   const path = usePathname();
   const [picked, setSmall] = useState(startSmall), tight = useTight(), small = picked || tight;
   const [open, setOpen] = useState(false);
@@ -32,21 +33,26 @@ export function Nav({ small: startSmall }: { small: boolean }) {
     document.addEventListener("mousedown", away); document.addEventListener("keydown", key);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", key); };
   }, []);
+  /** A company that does both looks at one side at a time. */
+  const turn = async (side: "in" | "out") => { setTurning(true); const r = await act("side.set", { side }, { quiet: true }); if (r.ok) { router.push("/overview"); router.refresh(); } setTurning(false); };
   const toggle = () => { document.cookie = `menu=${small ? "" : "small"}; path=/; max-age=31536000; samesite=lax`; setSmall(!small); };
 
+  const out = refs.side === "out", w = words(refs.side), has = (p: PageKey) => refs.pages.includes(p), row = (show: boolean, ...item: Item): Item[] => (show ? [item] : []);
   const groups: [string, Item[]][] = [
     ["", [["/overview", "Overview", "overview"], ["/calendar", "Calendar", "calendar"]]],
-    ["Field", [...(see("Rentals") ? [["/rentals", "Rentals", "timer", counts.rentals || undefined] as Item] : []), ...(see("Inventory") ? [["/inventory", "Inventory", "box", counts.inventory || undefined] as Item] : []), ...(see("AGO tracker") ? [["/ago", "AGO tracker", "fuel"] as Item] : []), ...(see("Backload") ? [["/backload", "Backload", "ship", counts.backload || undefined] as Item] : [])]],
-    ["Money", [...(see("Service charges") ? [["/service-charges", "Service charges", "receipt", counts.late || undefined] as Item] : []), ["/contractors", "Contractors", "building"]]],
-    ["Records", [["/files", "Files", "folder"], ["/reports", "Reports", "chart"], ["/activity", "Activity log", "history"]]],
-    ["Company", [["/team", "Team", "team"], ...(see("Loadline billing") ? [["/billing", "Billing", "card"] as Item] : []), ["/settings", "Settings", "settings"]]],
+    out ? ["Work", [...row(see("Rentals") && has("equipment"), "/equipment", "Equipment", "tool"), ...row(see("Rentals"), "/rentals", "Hires", "timer", counts.rentals || undefined), ...row(see("Job tickets") && has("tickets"), "/tickets", "Job tickets", "pen"), ...row(see("Service charges") && has("quotes"), "/quotes", "Quotes", "file")]]
+      : ["Field", [...row(see("Rentals"), "/rentals", "Hires", "timer", counts.rentals || undefined), ...row(see("Requests") && has("requests"), "/requests", "Requests", "inbox", refs.requests.filter((q) => q.status === "open").length || undefined), ...row(see("Inventory") && has("inventory"), "/inventory", "Inventory", "box", counts.inventory || undefined), ...row(see("AGO tracker") && has("ago"), "/ago", "AGO tracker", "fuel"), ...row(see("Backload") && has("backload"), "/backload", "Backload", "ship", counts.backload || undefined)]],
+    ["Money", [...row(see("Service charges"), "/service-charges", w.bills, "receipt", counts.late || undefined), ...row(see("Rentals"), "/savings", out ? "Not billed" : "Savings", "coins"), ...row(!out && see("Service charges") && has("budgets"), "/budgets", "Budgets", "target"), ["/contractors", w.parties, "building"]]],
+    ["Records", [["/files", "Files", "folder"], ["/reports", "Reports", "chart"], ["/ask", "Ask", "message"], ["/activity", "Activity log", "history"]]],
+    ["Company", [["/team", "Team", "team"], ...row(see("Billing"), "/billing", "Billing", "card"), ["/settings", "Settings", "settings"]]],
   ];
-  const here = (href: string) => path === href || path.startsWith(href + "/") || (href === "/inventory" && path.startsWith("/import"));
+  const here = (href: string) => path === href || (href === "/service-charges" && path.startsWith("/bills/")) || path.startsWith(href + "/") || (href === "/inventory" && path.startsWith("/import"));
   const stuck = waiting.filter((w) => w.state === "conflict").length;
   const saved = online && !waiting.length ? "All changes saved" : online ? (stuck ? `${stuck} to decide` : `${waiting.length} to send`) : `Offline, ${waiting.length} to send`;
 
   // On a phone the four pages people open most sit at the bottom, with everything else under Menu.
-  const quick = ([["/overview", "Overview", "overview"], ["/rentals", "Rentals", "timer", see("Rentals")], ["/inventory", "Inventory", "box", see("Inventory")], ["/ago", "AGO", "fuel", see("AGO tracker")], ["/backload", "Backload", "ship", see("Backload")], ["/service-charges", "Charges", "receipt", see("Service charges")], ["/contractors", "Contractors", "building"], ["/files", "Files", "folder"]] as [string, string, IconName, boolean?][]).filter((x) => x[3] !== false).slice(0, 4);
+  const quick = ((out ? [["/overview", "Overview", "overview"], ["/rentals", "Hires", "timer", see("Rentals")], ["/service-charges", "Invoices", "receipt", see("Service charges")], ["/tickets", "Tickets", "pen", see("Job tickets") && has("tickets")], ["/equipment", "Equipment", "tool", see("Rentals")], ["/contractors", "Clients", "building"]]
+    : [["/overview", "Overview", "overview"], ["/rentals", "Hires", "timer", see("Rentals")], ["/inventory", "Inventory", "box", see("Inventory") && has("inventory")], ["/ago", "AGO", "fuel", see("AGO tracker") && has("ago")], ["/backload", "Backload", "ship", see("Backload") && has("backload")], ["/service-charges", "Bills", "receipt", see("Service charges")], ["/contractors", "Contractors", "building"], ["/files", "Files", "folder"]]) as [string, string, IconName, boolean?][]).filter((x) => x[3] !== false).slice(0, 4);
 
   return <>
     <nav className="tab-bar" aria-label="Main pages">
@@ -61,6 +67,9 @@ export function Nav({ small: startSmall }: { small: boolean }) {
         <button className="toggle" aria-label={small ? "Open menu" : "Shrink menu to icons"} onClick={toggle}><Icon name={small ? "widen" : "shrink"} /></button>
         <button className="side-close" aria-label="Close menu" onClick={() => setOpen(false)}><Icon name="close" size={18} /></button>
       </div>
+      {refs.sides.length > 1 && (small
+        ? <button className="item turn" disabled={turning} aria-label={`Show the ${words(out ? "in" : "out").side.toLowerCase()} side`} onClick={() => void turn(out ? "in" : "out")}><Icon name="swap" /><span className="tip" aria-hidden="true">{out ? "We hire" : "We hire out"}</span></button>
+        : <div className="seg sides" role="group" aria-label="Which side to show">{(["in", "out"] as const).map((k) => <button key={k} aria-pressed={refs.side === k} disabled={turning} onClick={() => refs.side !== k && void turn(k)}>{k === "in" ? "We hire" : "We hire out"}</button>)}</div>)}
       <nav aria-label="Main">
         {groups.map(([group, items]) => (
           <div key={group} className="set-of">
@@ -84,7 +93,7 @@ export function Nav({ small: startSmall }: { small: boolean }) {
         </div>
       )}
       <button className="me-row" aria-expanded={mine} aria-label={`${user.name}, ${user.role}. Account menu`} onClick={() => setMine(!mine)}>
-        <span className="avatar you">{initials(user.name)}</span><span className="min0"><b>{user.name}</b><span className="s">{user.role}</span></span>
+        <span className="avatar you">{initials(user.name)}</span><span className="min0"><b>{user.name}</b><span className="s">{roleName(user.role, refs.side)}</span></span>
       </button>
     </div>
   </>;

@@ -1,7 +1,11 @@
+import { APP_NAME } from "@/lib/app";
 import { getDb, type DB, type Row } from "@/db";
-import type { Alert } from "@/db/schema";
+import type { Alert, Side } from "@/db/schema";
+import { sidesOf } from "@/lib/sides";
+import { contractState, getBudgets, getEquipment, spending } from "./finder";
 import { ALERT_KINDS, emailsOf, type AlertKind } from "@/lib/alert-kinds";
 import { rentalState, dueState } from "@/lib/calc";
+import { ratesNow } from "@/lib/hire";
 import { now, today } from "@/lib/clock";
 import { daysBetween, dMonth, local, wdm } from "@/lib/dates";
 import { litres, money, num, plural } from "@/lib/format";
@@ -16,11 +20,12 @@ type State = Pick<Alert, "key" | "kind" | "title" | "sub" | "href" | "tone" | "s
 const DAY = 86400000, MORNING = "06:00", MOST = 12;
 const inDays = (n: number) => (n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`);
 
+const both = async <T>(co: Row<"companies">, read: (side: Side) => Promise<T[]>) => (await Promise.all(sidesOf(co.kind).map(read))).flat();
 /** Everything that is low, late or close, right now. */
 export async function conditions(company: Row<"companies">, sites: Row<"sites">[]): Promise<State[]> {
   const id = company.id, on = today(), clock = now(), out: State[] = [];
   const site = (x: number | null) => sites.find((s) => s.id === x)?.name ?? "";
-  const [stock, ago, rentals, contractors, files, loads, deliveries] = await Promise.all([getStock(id), getAgo(id, company.agoMinimum), getRentals(id), getContractors(id), getFiles(id), getBackloads(id), getDeliveries(id)]);
+  const [stock, ago, rentals, contractors, files, loads, deliveries] = await Promise.all([getStock(id), getAgo(id, company.agoMinimum), both(company, (side) => getRentals(id, side)), both(company, (side) => getContractors(id, side)), getFiles(id), getBackloads(id), getDeliveries(id)]);
 
   for (const x of stock) if (x.onHand < x.minimum) {
     const none = x.onHand <= 0;
@@ -38,22 +43,29 @@ export async function conditions(company: Row<"companies">, sites: Row<"sites">[
   }
   for (const r of rentals) {
     const st = rentalState(r, on, company.warnDays), who = `${r.contractor}, ${r.code}`;
-    const day = money(r.dayRate, r.currency);
+    const day = money(ratesNow(r, on).dayRate, r.currency);
     if (st.key === "late") out.push({ key: `rental:${r.id}:late:${r.endOn}`, kind: "rentals", tone: "red", siteId: r.siteId, href: `/rentals?id=${r.id}`, title: `${r.name} is past off-hire`, sub: `${who}. It should have ended on ${dMonth(r.endOn)} and still costs ${day} a day.`, dated: true });
-    if (st.key === "ending") out.push({ key: `rental:${r.id}:ending:${r.endOn}`, kind: "rentals", tone: "yellow", siteId: r.siteId, href: `/rentals?id=${r.id}`, title: `${r.name} ends ${inDays(st.left)}`, sub: `${who}. Extend it or ask for off-hire before ${dMonth(r.endOn)}. After that it costs ${day} a day.`, dated: true });
+    // Seven days before, three days before and on the day itself. Each is its own message, and each goes out once.
+    const near = st.key === "hire" || st.key === "ending" ? [0, 3, 7].find((n) => st.left <= n) : undefined;
+    if (near !== undefined) out.push({ key: `rental:${r.id}:ending:${r.endOn}:${near}`, kind: "rentals", tone: "yellow", siteId: r.siteId, href: `/rentals?id=${r.id}`, title: `${r.name} ends ${inDays(st.left)}`, sub: `${who}. Extend it or ask for off-hire before ${dMonth(r.endOn)}. After that it costs ${day} a day.`, dated: true });
   }
   // Late invoices have their own weekly reminder, so only the ones about to fall due are here.
   for (const c of contractors) for (const i of c.invoices) {
     const d = dueState(i.balance, i.dueOn, on);
-    if (d.key === "soon" && d.days <= 3) out.push({ key: `invoice:${i.id}:soon:${i.dueOn}`, kind: "money", tone: "yellow", siteId: null, href: `/contractors/${c.id}`, title: `${money(i.balance, c.currency)} to ${c.name} is due ${inDays(d.days)}`, sub: `${i.number ? `Invoice ${i.number}` : `${i.period} invoice`}, due on ${wdm(i.dueOn)}`, dated: true });
+    if (d.key === "soon" && d.days <= 3) out.push({ key: `invoice:${i.id}:soon:${i.dueOn}`, kind: "money", tone: "yellow", siteId: null, href: `/contractors/${c.id}`, title: `${money(i.balance, c.currency)} ${c.side === "out" ? "from" : "to"} ${c.name} is due ${inDays(d.days)}`, sub: `${i.number ? `Invoice ${i.number}` : `${i.period} invoice`}, due on ${wdm(i.dueOn)}`, dated: true });
   }
+  for (const c of contractors) { const st = c.side === "out" ? null : contractState(c, on); if (st?.tone) out.push({ key: `contract:${c.id}:${st.pct !== null && st.pct >= 80 ? (st.pct >= 100 ? 100 : 80) : ""}:${st.left !== null && st.left <= 30 ? (st.left < 0 ? "over" : "near") : ""}`, kind: "money", tone: st.tone, siteId: null, href: `/contractors/${c.id}`, title: `Contract with ${c.name} needs a look`, sub: `${st.text}.`, dated: true }); }
+  if (sidesOf(company.kind).includes("in")) { const spent = await spending(id, company.fxRate); for (const b of await getBudgets(id)) { const x = spent.get(b.id)!; if (!b.closedAt && x.pct >= 80) out.push({ key: `budget:${b.id}:${x.pct >= 100 ? 100 : 80}`, kind: "money", tone: x.pct >= 100 ? "red" : "yellow", siteId: null, href: `/budgets?id=${b.id}`, title: x.pct >= 100 ? `Budget ${b.name} is used up` : `Budget ${b.name} is at 80% or more`, sub: `The budget is ${money(b.amount, b.currency)}.`, dated: true }); } }
+  if (sidesOf(company.kind).includes("out")) for (const e of await getEquipment(id)) if (!e.retiredAt) for (const [what, d] of [["Certificate", e.certificateOn], ["Inspection", e.inspectDueOn], ["Service", e.serviceDueOn]] as const) { const left = d ? daysBetween(on, d) : 99, step = left < 0 ? "over" : [7, 14, 30].find((n) => left <= n); if (step !== undefined) out.push({ key: `gear:${e.id}:${what}:${d}:${step}`, kind: "papers", tone: left < 0 ? "red" : "yellow", siteId: null, href: `/equipment?id=${e.id}`, title: `${what} of ${e.name} ${left < 0 ? "is overdue" : `is due ${inDays(left)}`}`, sub: `${e.code}, ${dMonth(d!)}`, dated: true }); }
   for (const p of papersToChase(files, on)) {
     const who = contractors.find((c) => c.id === p.file.contractorId)?.name ?? p.file.belongsLabel;
-    out.push({ key: `file:${p.file.id}:${p.state}:${p.file.expiresOn ?? ""}`, kind: "papers", tone: p.state === "expiring" ? "yellow" : "red", siteId: null, href: `/files/${p.file.id}`, dated: true,
+    out.push({ key: `file:${p.file.id}:${p.state}:${p.file.expiresOn ?? ""}${p.state === "expiring" ? `:${p.days <= 7 ? 7 : p.days <= 14 ? 14 : 30}` : ""}`, kind: "papers", tone: p.state === "expiring" ? "yellow" : "red", siteId: null, href: `/files/${p.file.id}`, dated: true,
       title: p.state === "missing" ? `${p.name} is missing` : p.state === "expired" ? `${p.name} has expired` : `${p.name} expires ${inDays(p.days)}`, sub: [who, p.file.expiresOn && dMonth(p.file.expiresOn)].filter(Boolean).join(", ") });
   }
   for (const b of loads) {
     const units = plural(b.lines.length, "unit");
+    const left = b.receivedAt ? b.lines.filter((l) => l.reason === "Waste" && !l.missing && !l.disposal).length : 0, waits = b.receivedAt ? daysBetween(local(b.receivedAt).date, on) : 0;
+    if (left && waits >= 7 && waits <= 60) out.push({ key: `load:${b.id}:waste`, kind: "loads", tone: "yellow", siteId: null, href: `/backload/${b.id}`, title: `Waste from ${b.number} has no disposal paper`, sub: `${plural(left, "unit")} at ${b.to.port} for ${waits} days`, dated: true });
     if (b.status === "sailing" && b.dueAt && +clock - +b.dueAt > 2 * 3600000) out.push({ key: `load:${b.id}:late`, kind: "loads", tone: "red", siteId: null, href: `/backload/${b.id}`, title: `${b.number} has not been received`, sub: `${b.vessel}, ${units}. It was due at ${b.to.port} on ${wdm(local(b.dueAt).date)}, ${local(b.dueAt).time}.` });
     if ((b.status === "packing" || b.status === "checked") && b.sailOn >= on && daysBetween(on, b.sailOn) <= 1) out.push({ key: `load:${b.id}:soon:${b.sailOn}`, kind: "loads", tone: "yellow", siteId: null, href: `/backload/${b.id}`, title: `${b.number} sails ${inDays(daysBetween(on, b.sailOn))} and is not loaded`, sub: `${b.vessel}, ${units}, ${b.from.name} to ${b.to.port}`, dated: true });
   }
@@ -80,16 +92,16 @@ async function note(db: DB, companyId: number, list: State[]) {
   await db.alerts.remove({ companyId, event: true, at: { $lt: new Date(+clock - 7 * DAY) } });
 }
 
-const HEADS: Record<AlertKind, string> = { stock: "Stock", ago: "AGO", rentals: "Rentals", money: "Payments", loads: "Loads and deliveries", papers: "Papers", team: "Team" };
+const HEADS: Record<AlertKind, string> = { stock: "Stock", ago: "AGO", rentals: "Hires", shared: "Shared hires", money: "Payments", loads: "Loads and deliveries", papers: "Papers", team: "Team" };
 export function alertLetter(company: string, name: string, list: Pick<Alert, "kind" | "title" | "sub" | "href" | "tone">[]): Pick<Mail, "subject" | "body" | "html"> {
   const url = appUrl(), one = list.length === 1 ? list[0] : null;
-  const parts: Part[] = one ? [{ text: one.sub }, { button: "Open it in Loadline", href: url + one.href }]
+  const parts: Part[] = one ? [{ text: one.sub }, { button: `Open it in ${APP_NAME}`, href: url + one.href }]
     : [...ALERT_KINDS.flatMap((k): Part[] => {
       const own = list.filter((a) => a.kind === k).sort((a, b) => Number(b.tone === "red") - Number(a.tone === "red"));
-      return own.length ? [{ title: HEADS[k], rows: own.slice(0, MOST).map((a) => ({ title: a.title, sub: a.sub, href: url + a.href, ...(a.tone === "red" ? { pill: "Now", tone: "red" as const } : {}) })), ...(own.length > MOST ? { more: `And ${num(own.length - MOST)} more in Loadline.` } : {}) }] : [];
-    }), { button: "Open Loadline", href: `${url}/overview` }];
+      return own.length ? [{ title: HEADS[k], rows: own.slice(0, MOST).map((a) => ({ title: a.title, sub: a.sub, href: url + a.href, ...(a.tone === "red" ? { pill: "Now", tone: "red" as const } : {}) })), ...(own.length > MOST ? { more: `And ${num(own.length - MOST)} more in ${APP_NAME}.` } : {}) }] : [];
+    }), { button: `Open ${APP_NAME}`, href: `${url}/overview` }];
   const subject = one ? one.title : `${list.length} things to look at, ${company}`;
-  return { subject, ...letterOf({ company, heading: one ? one.title : `${list.length} things to look at`, parts, foot: `You get this because of your email choices in Loadline. Change them at ${url}/settings` }) };
+  return { subject, ...letterOf({ company, heading: one ? one.title : `${list.length} things to look at`, parts, foot: `You get this because of your email choices in ${APP_NAME}. Change them at ${url}/settings` }) };
 }
 
 /** Emails each person what is new for them, all in one letter. Nobody hears about the same thing twice. */

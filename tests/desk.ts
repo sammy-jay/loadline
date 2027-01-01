@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 
 /*
- * Stands in for Paystack and Stripe on this computer, as far as Loadline talks to them. It keeps payments the way they do,
+ * Stands in for Paystack and Stripe on this computer, as far as Rigvara talks to them. It keeps payments the way they do,
  * so a payment that was sent twice or an answer that got lost behaves like the real thing.
  */
 type Pay = { p: "paystack" | "stripe"; id: string; reference: string; amount: number; currency: string; status: "open" | "paid" | "failed"; channel: string; live: boolean; save: boolean; customer: string; email: string; back: string; cancel: string; why?: string };

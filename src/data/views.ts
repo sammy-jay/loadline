@@ -1,12 +1,12 @@
 import type { Session } from "@/lib/auth";
 import { getDb } from "@/db";
 import { can, type Section } from "@/lib/roles";
-import { REPORT_KEYS, REPORTS } from "@/lib/reports";
+import { partsOf, reportOf, reportsOf } from "@/lib/reports";
 import { emailsOf } from "@/lib/alert-kinds";
 import { today } from "@/lib/clock";
 import { addDays, addMonths, dayOrToday, dm, local } from "@/lib/dates";
 import { firstWord, num } from "@/lib/format";
-import { mailbox } from "@/lib/mail";
+import { appUrl, mailbox } from "@/lib/mail";
 import { priceOf } from "@/lib/plan";
 import { connected, keyOf } from "@/billing/keys";
 import { standingOf } from "@/billing/state";
@@ -16,8 +16,14 @@ import { loadEvents } from "./events";
 import { rentalHistory } from "./history";
 import { fileHref } from "./links";
 import { loadOverview } from "./overview";
-import { buildReport, readOptions } from "./report";
+import { buildReport, mayHave, readOptions } from "./report";
 import { canSeeFile } from "./search";
+import { aiThere, monthLimit, usedThisMonth } from "@/ai/run";
+import { loadAsk } from "./ask";
+import { ahead, getChecks, getEquipment, runsOut, trackRecord } from "./finder";
+import { qr } from "@/lib/qr";
+import { getShares } from "./share";
+import { loadBill, loadBudgets, loadCounts, loadDrafts, loadEquipment, loadQuotes, loadRequests, loadSavings, loadTickets } from "./views-more";
 import { loadShell } from "./shell";
 import { getAgo, getAgoServices, getAgoUses, getBackloads, getContractors, getDeliveries, getFiles, getHistory, getRentals, getStock, getTanks, paperName, paperNote, paperPill, papersToChase } from "./tables";
 
@@ -34,9 +40,14 @@ const view = <D>(v: View<D>) => v;
 const isDay = (d: string | undefined) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) ? d : null);
 
 export const findBackload = async (s: Session, id?: string) => (await getBackloads(s.company.id)).find((x) => String(x.id) === id) ?? null;
-export const findContractor = async (s: Session, id?: string) => (await getContractors(s.company.id)).find((x) => String(x.id) === id) ?? null;
+export const findContractor = async (s: Session, id?: string) => (await getContractors(s.company.id, s.side)).find((x) => String(x.id) === id) ?? null;
 export const findFile = async (s: Session, id?: string) => (await getFiles(s.company.id)).find((x) => String(x.id) === id && canSeeFile(s.user.role, x)) ?? null;
 
+/** Is this company connected to ours? Only its name and where it stands, nothing from its own records. */
+async function linkOf(s: Session, linkId: number | null) {
+  const l = linkId ? await (await getDb()).links.one({ id: linkId }) : null;
+  return l && (l.fromId === s.company.id || l.toId === s.company.id) ? { status: l.status, email: l.fromId === s.company.id ? l.email : "", ours: l.fromId === s.company.id, at: (l.openedAt ?? l.at).toISOString() } : null;
+}
 /** What each page shows. The first look comes with the page, and every later one through /api/view. */
 export const views = {
   shell: view({ load: loadShell }),
@@ -68,14 +79,14 @@ export const views = {
     async load(s, q) {
       const b = await findBackload(s, q.id);
       if (!b) return null;
-      const [stock, rentals] = await Promise.all([getStock(s.company.id), getRentals(s.company.id)]);
-      return { b, outcomes: b.lines.map((l) => lineOutcome(l, { from: b.from.name, to: b.to.name, stock, rentals })) };
+      const [stock, rentals, files] = await Promise.all([getStock(s.company.id), getRentals(s.company.id, s.side), getFiles(s.company.id)]);
+      return { b, files: files.filter((f) => f.entity === "backload" && f.entityId === b.id && !f.missing && canSeeFile(s.user.role, f)).map((f) => ({ id: f.id, name: f.name })), outcomes: b.lines.map((l) => lineOutcome(l, { from: b.from.name, to: b.to.name, stock, rentals })) };
     },
   }),
   calendar: view({
     async load(s) {
       const id = s.company.id, on = today(), see = (x: Section) => can(s.user.role, x, "View");
-      const [events, ago, backloads, rentals] = await Promise.all([loadEvents(s), getAgo(id, s.company.agoMinimum), getBackloads(id), getRentals(id)]);
+      const [events, ago, backloads, rentals] = await Promise.all([loadEvents(s), getAgo(id, s.company.agoMinimum), getBackloads(id), getRentals(id, s.side)]);
       const a = see("AGO tracker") ? ago.find((x) => x.tanks.length) : undefined;
       return {
         events, ago: a ? { site: a.site.name, litres: a.litres, capacity: a.capacity, days: a.days.map(({ on, opening, received, used, closing }) => ({ on, opening, received, used, closing })), forecast: a.forecast } : null,
@@ -88,7 +99,7 @@ export const views = {
   contractors: view({
     async load(s) {
       const id = s.company.id, on = today(), money = can(s.user.role, "Service charges", "View");
-      const [cons, rentals, files] = await Promise.all([getContractors(id), getRentals(id), getFiles(id)]);
+      const [cons, rentals, files] = await Promise.all([getContractors(id, s.side), getRentals(id, s.side), getFiles(id)]);
       const chase = papersToChase(files, on).filter((p) => p.file.contractorId);
       return {
         rows: cons.map((c) => {
@@ -108,7 +119,7 @@ export const views = {
       const c = await findContractor(s, q.id);
       if (!c) return null;
       const id = s.company.id, on = today(), money = can(s.user.role, "Service charges", "View"), hire = can(s.user.role, "Rentals", "View");
-      const [rentals, files, history] = await Promise.all([getRentals(id), getFiles(id), getHistory(id, "contractor")]);
+      const [rentals, files, history] = await Promise.all([getRentals(id, s.side), getFiles(id), getHistory(id, "contractor")]);
       const own = rentals.filter((r) => r.contractorId === c.id), papers = files.filter((f) => f.contractorId === c.id && canSeeFile(s.user.role, f));
       const past = [
         ...history.filter((h) => h.entityId === c.id).map((h) => ({ on: local(h.at).date, text: h.text })),
@@ -116,7 +127,7 @@ export const views = {
         ...(hire ? own.flatMap((r) => [...(r.startOn <= on ? [{ on: r.startOn, text: `${r.shortName} went on hire` }] : []), ...(r.returnedOn ? [{ on: r.returnedOn, text: `${r.shortName} returned` }] : [])]) : []),
       ].sort((a, b) => b.on.localeCompare(a.on));
       return {
-        past, rentals: hire ? own.sort((a, b) => Number(!!a.returnedOn) - Number(!!b.returnedOn)) : [],
+        record: money ? trackRecord(c, files, await getChecks(id), on) : null, link: await linkOf(s, c.linkId), past, rentals: hire ? own.sort((a, b) => Number(!!a.returnedOn) - Number(!!b.returnedOn)) : [],
         c: money ? c : { ...c, invoices: [], next: null, balance: 0, certified: 0, paid: 0, contractValue: 0, openingCertified: 0, openingPaid: 0 },
         files: papers.map((f) => ({ id: f.id, name: f.name, type: f.type, addedBy: f.addedBy, expiresOn: f.expiresOn, missing: f.missing, entity: f.entity, entityId: f.entityId })),
       };
@@ -124,7 +135,7 @@ export const views = {
   }),
   files: view({
     async load(s) {
-      const files = (await getFiles(s.company.id)).filter((f) => canSeeFile(s.user.role, f)), cons = await getContractors(s.company.id);
+      const files = (await getFiles(s.company.id)).filter((f) => canSeeFile(s.user.role, f)), cons = await getContractors(s.company.id, s.side);
       return {
         rows: files.map((f) => ({ id: f.id, name: f.name, type: f.type, bytes: f.bytes, missing: f.missing, label: f.belongsLabel, sub: f.belongsSub, href: fileHref(f), addedBy: f.addedBy, addedOn: f.addedOn, expiresOn: f.expiresOn, keys: [f.details.waybill, f.details.supplier].filter(Boolean).join(" ") })).sort((a, b) => Number(a.missing) - Number(b.missing)),
         chase: papersToChase(files, today()).map((p) => { const con = cons.find((c) => c.id === p.file.contractorId); return { id: p.file.id, asked: !!p.file.askedAt, who: con?.name ?? p.file.belongsLabel, name: p.name.toLowerCase(), state: p.state, days: p.days, reach: !!con?.contactEmail }; }),
@@ -145,7 +156,7 @@ export const views = {
         const what = f.belongsLabel.split(" ").pop()!.toLowerCase(), u = unit === "off" ? "" : ` ${unit}`;
         if (got.length && counted < d.sent) gap = { title: `${num(d.sent - counted)}${u} of ${what} is missing`, text: `The waybill says ${num(d.sent)}${u}. ${got[0].by} counted ${num(counted)}${u}.` };
       }
-      const con = (await getContractors(s.company.id)).find((c) => c.id === f.contractorId);
+      const con = (await getContractors(s.company.id, s.side)).find((c) => c.id === f.contractorId);
       return {
         gap, contact: con?.contactEmail ? firstWord(con.contactName ?? con.name) : null,
         f: { id: f.id, name: f.name, type: f.type, bytes: f.bytes, mime: f.mime, kept: !!f.storageKey, missing: f.missing, addedBy: f.addedBy, addedOn: f.addedOn, expiresOn: f.expiresOn, visibility: f.visibility, versions: f.versions, asked: !!f.askedAt, label: f.belongsLabel, sub: f.belongsSub, entity: f.entity, entityId: f.entityId, href: fileHref(f), details: { waybill: d.waybill ?? "", supplier: d.supplier ?? "", sent: d.sent ?? null }, from: f.type === "Photo" ? "" : con?.name ?? "" },
@@ -177,10 +188,10 @@ export const views = {
     need: "Rentals",
     async load(s) {
       const id = s.company.id, on = today();
-      const [rentals, files, history] = await Promise.all([getRentals(id), getFiles(id), getHistory(id, "rental")]);
+      const [rentals, files, history, shares] = await Promise.all([getRentals(id, s.side), getFiles(id), getHistory(id, "rental"), getShares(id)]);
       const chase = papersToChase(files, on);
       return { rows: rentals.map((r) => ({
-        ...r, site: s.sites.find((x) => x.id === r.siteId)?.name ?? "", past: rentalHistory(r, history, on),
+        ...r, site: s.sites.find((x) => x.id === r.siteId)?.name ?? "", past: rentalHistory(r, history, on), share: shares.get(r.id) ?? null,
         files: files.filter((f) => f.entity === "rental" && f.entityId === r.id && canSeeFile(s.user.role, f)).map((f) => { const p = chase.find((c) => c.file.id === f.id); return { id: f.id, name: paperName(f), pill: p ? paperPill(p) : null }; }),
       })) };
     },
@@ -188,15 +199,17 @@ export const views = {
   charges: view({
     need: "Service charges",
     async load(s) {
-      const [rows, files] = await Promise.all([getContractors(s.company.id), getFiles(s.company.id)]);
-      return { rows, papers: files.filter((f) => f.type === "Invoice" && f.entity === "invoice" && canSeeFile(s.user.role, f)).map((f): [number, number] => [f.entityId!, f.id]) };
+      const [rows, files] = await Promise.all([getContractors(s.company.id, s.side), getFiles(s.company.id)]);
+      const wrong = s.side === "in" ? [...(await getChecks(s.company.id)).keys()] : [];
+      return { rows, wrong, drafts: await loadDrafts(s), papers: files.filter((f) => f.type === "Invoice" && f.entity === "invoice" && canSeeFile(s.user.role, f)).map((f): [number, number] => [f.entityId!, f.id]) };
     },
   }),
   reports: view({
     async load(s) {
       const role = s.user.role, last = await (await getDb()).reportRuns.find({ companyId: s.company.id }, { sort: { at: -1, id: -1 }, limit: 500 });
-      const open = REPORT_KEYS.filter((k) => (k !== "statement" || can(role, "Service charges", "View")) && (k !== "backload" || can(role, "Backload", "View")));
-      return { list: open.map((k) => { const x = last.find((r) => r.report === k); return { key: k, last: x ? { on: local(x.at).date, by: x.by } : null }; }) };
+      const open = reportsOf(s.side).filter((k) => ((k !== "statement" && k !== "money") || can(role, "Service charges", "View")) && (k !== "backload" || can(role, "Backload", "View")));
+      const id = s.company.id, on2 = today(), money = can(role, "Service charges", "View") && can(role, "Rentals", "View");
+      return { ahead: money ? ahead(await getRentals(id, s.side), on2) : [], runsOut: s.side === "in" && can(role, "Inventory", "View") ? (await runsOut(id, on2)).slice(0, 8) : [], list: open.map((k) => { const x = last.find((r) => r.report === k); return { key: k, last: x ? { on: local(x.at).date, by: x.by } : null }; }) };
     },
   }),
   preview: view({
@@ -204,28 +217,49 @@ export const views = {
     async load(s, q) {
       const o = readOptions(s, (k) => q[k] ?? null), r = await buildReport(s, o), on = today();
       return {
-        r, o, hidden: [...(can(s.user.role, "Service charges", "View") ? [] : ["contractors"]), ...(can(s.user.role, "Backload", "View") ? [] : ["backload"])],
-        months: Array.from({ length: 6 }, (_, n) => addMonths(on, -n)), title: o.report === "monthly" && r.title === REPORTS.monthly.title ? "Monthly operations report" : r.title,
+        r, o, picks: partsOf(s.side).filter(([p]) => mayHave(s, p)),
+        months: Array.from({ length: 6 }, (_, n) => addMonths(on, -n)), title: o.report === "monthly" && r.title === reportOf("monthly", s.side).title ? `${r.title} report` : r.title,
       };
     },
   }),
+  ask: view({ keys: ["q", "words", "from", "to"], load: loadAsk }),
   settings: view({
     async load(s) {
       const id = s.company.id, co = s.company, role = s.user.role, db = await getDb(), admin = role === "Super admin";
-      const [rentals, contractors, mails] = await Promise.all([getRentals(id), getContractors(id), admin ? db.messages.find({ companyId: id }, { sort: { at: -1, id: -1 }, limit: 12, without: ["body", "html", "attachments"] }) : []]);
+      const [rentals, contractors, mails] = await Promise.all([getRentals(id, s.side), getContractors(id, s.side), admin ? db.messages.find({ companyId: id }, { sort: { at: -1, id: -1 }, limit: 12, without: ["body", "html", "attachments"] }) : []]);
       const on = co.fxChangedAt ? dayOrToday(local(co.fxChangedAt).date, today()) : null, box = mailbox();
       const edit: "all" | "rate" | "none" = role === "Super admin" || role === "Manager" ? "all" : role === "Finance" ? "rate" : "none";
       return {
         co: { name: co.name, field: co.field, fxRate: String(co.fxRate), agoMinimum: String(co.agoMinimum), warnDays: String(co.warnDays) },
         changed: on ? `Changed ${on === "Today" ? "today" : on} by ${co.fxChangedBy}` : null, edit, seeMoney: can(role, "Service charges", "View"),
         use: co.currencies.map((c) => ({ currency: c, rentals: rentals.filter((r) => !r.returnedOn && r.currency === c).length, contractors: contractors.filter((x) => x.currency === c).length, owed: contractors.filter((x) => x.currency === c).reduce((n, x) => n + x.balance, 0) })),
+        ai: admin && aiThere() ? { on: co.aiOn, used: await usedThisMonth(id), most: monthLimit() } : null,
+        works: admin ? { kind: co.kind, country: co.country, countLast: co.countLast, standbyDays: co.standbyDays, agoAllowed: co.agoAllowed, payDays: co.payDays, hidden: co.hidden as string[], letterhead: { address: co.letterhead.address ?? "", taxNo: co.letterhead.taxNo ?? "", bank: co.letterhead.bank ?? "" }, taxes: co.taxes } : null,
+        closing: co.closeAskedAt?.toISOString() ?? null, second: !!(await db.users.one({ id: s.user.id }))?.second?.on,
         emails: emailsOf(s.user), connected: !!box,
         post: admin ? { from: box?.from ?? null, host: box?.host ?? null, recent: mails.map((m) => ({ id: m.id, to: m.to, subject: m.subject, status: m.status, error: m.error, at: m.at.toISOString() })) } : null,
       };
     },
   }),
+  savings: view({ need: "Rentals", load: loadSavings }),
+  equipment: view({ need: "Rentals", load: loadEquipment }),
+  tickets: view({ need: "Job tickets", load: loadTickets }),
+  quotes: view({ need: "Service charges", load: loadQuotes }),
+  bill: view({ need: "Service charges", keys: ["id"], load: (s, q) => loadBill(s, q.id) }),
+  requests: view({ need: "Requests", load: loadRequests }),
+  budgets: view({ need: "Service charges", load: loadBudgets }),
+  counts: view({ need: "Inventory", load: loadCounts }),
+  labels: view({
+    keys: ["kind"],
+    async load(s, q) {
+      const gear = q.kind === "equipment", url = appUrl();
+      if (!can(s.user.role, gear ? "Rentals" : "Inventory", "View")) return null;
+      const list = gear ? (await getEquipment(s.company.id)).filter((e) => !e.retiredAt).map((e) => ({ id: e.id, name: e.name, code: e.code, serial: e.serial, place: e.place })) : (await getStock(s.company.id)).map((x) => ({ id: x.id, name: x.name, code: x.code, serial: x.serial, place: s.sites.find((y) => y.id === x.siteId)?.name ?? "" }));
+      return { gear, rows: list.slice(0, 1000).map((x) => ({ ...x, ...qr(`${url}/${gear ? "equipment" : "inventory"}?id=${x.id}`) })) };
+    },
+  }),
   billing: view({
-    need: "Loadline billing",
+    need: "Billing",
     async load(s) {
       const db = await getDb(), id = s.company.id, [{ plan, own, state, until, lockOn }, rows] = await Promise.all([standingOf(db, id), db.charges.find({ companyId: id, status: { $in: ["paid", "refunded", "failed"] } }, { sort: { id: -1 }, limit: 100 })]);
       const card = own?.card ?? null, works = !!card && keyOf(card.provider)?.live === card.live;

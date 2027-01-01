@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
 import { useRef, useState, type KeyboardEvent } from "react";
@@ -20,12 +21,12 @@ export function Explorer({ items }: { items: Shown[] }) {
   const now = items[at];
   return (
     <div className="explorer">
-      <div className="ex-tabs" role="tablist" aria-label="Parts of Loadline" onKeyDown={key}>
+      <div className="ex-tabs" role="tablist" aria-label={`Parts of ${APP_NAME}`} onKeyDown={key}>
         {items.map((x, n) => <button key={x.slug} ref={(el) => { tabs.current[n] = el; }} role="tab" id={`tab-${x.slug}`} aria-selected={n === at} aria-controls="ex-panel" tabIndex={n === at ? 0 : -1} onClick={() => set(n)}><Icon name={x.icon} size={20} /><span><b>{x.name}</b><small>{x.line}</small></span></button>)}
       </div>
       <div className="ex-panel" role="tabpanel" id="ex-panel" aria-labelledby={`tab-${now.slug}`}>
         <div className="ex-shot wide-shot">{items.map((x, n) => <Image key={x.slug} src={x.shot} alt={n === at ? x.alt : ""} aria-hidden={n !== at} className={n === at ? "on" : undefined} sizes="(max-width: 700px) 0px, (max-width: 1000px) 92vw, 860px" />)}</div>
-        <div className="ex-shot phone-shot">{items.map((x, n) => <Image key={x.slug} src={x.phone} alt={n === at ? `${x.name} in Loadline, on a phone.` : ""} aria-hidden={n !== at} className={n === at ? "on" : undefined} sizes="(max-width: 700px) 290px, 0px" />)}</div>
+        <div className="ex-shot phone-shot">{items.map((x, n) => <Image key={x.slug} src={x.phone} alt={n === at ? `${x.name} in ${APP_NAME}, on a phone.` : ""} aria-hidden={n !== at} className={n === at ? "on" : undefined} sizes="(max-width: 700px) 290px, 0px" />)}</div>
         <p>{now.lead} <Link href={`/product/${now.slug}`}>More about {now.name === "AGO tracker" ? "the AGO tracker" : now.name.toLowerCase()}</Link></p>
       </div>
     </div>

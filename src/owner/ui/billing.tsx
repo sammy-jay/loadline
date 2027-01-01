@@ -1,4 +1,5 @@
 "use client";
+import { APP_NAME } from "@/lib/app";
 import { useState } from "react";
 import { Icon } from "@/components/icons";
 import { Empty, Field, Head, KV, Pick, Pill, type Tone } from "@/components/ui";
@@ -53,7 +54,7 @@ export function RecordPayment({ companies, price, company, onClose }: { companie
 /** One company's payments, and what an owner can change about them. */
 export function CompanyBilling({ c, bill }: { c: ViewOf<"company">["c"]; bill: ViewOf<"company">["bill"] }) {
   const [ask, setAsk] = useState<"" | "record" | "until" | "free">(""), { state, until, lockOn } = c.pay, pays = state !== "off" && state !== "free", close = () => setAsk("");
-  return <section className="sec-table"><Head title="Paying for Loadline"><PayPill state={state} /></Head>
+  return <section className="sec-table"><Head title={`Paying for ${APP_NAME}`}><PayPill state={state} /></Head>
     <div className="own-pay">
       <div>{state === "off" ? <p className="m">Nobody is charged yet. You can start that on the Billing page.</p> : state === "free" ? <p className="m">This company never pays.</p> : <>
         <KV k={state === "trial" ? "Free until" : state === "paid" ? "Paid until" : "Ended on"}>{dMonthYear(until!)}</KV>{(state === "due" || state === "locked") && <KV k={state === "due" ? "Read-only from" : "Read-only since"}>{dMonthYear(lockOn!)}</KV>}<KV k="Renews by itself">{bill.card ? `Yes, ${bill.card}` : "No"}</KV></>}</div>
@@ -73,7 +74,7 @@ function Until({ c, onClose }: { c: ViewOf<"company">["c"]; onClose(): void }) {
 }
 function Free({ c, free, card, days, onClose }: { c: ViewOf<"company">["c"]; free: boolean; card: string | null; days: number; onClose(): void }) {
   const { act } = useOwner();
-  return <OwnerForm title={free ? `Make Loadline free for ${c.name}?` : `Let ${c.name} pay again?`} submit={free ? "Make free" : "Let them pay again"} onClose={onClose} run={() => act("billing.free", { id: c.id, free }, free ? `${c.name} is free of charge` : `${c.name} pays again`)}>
+  return <OwnerForm title={free ? `Make ${APP_NAME} free for ${c.name}?` : `Let ${c.name} pay again?`} submit={free ? "Make free" : "Let them pay again"} onClose={onClose} run={() => act("billing.free", { id: c.id, free }, free ? `${c.name} is free of charge` : `${c.name} pays again`)}>
     <p>{free ? `They are never asked to pay and never become read-only.${card ? ` Their ${card} is forgotten and not charged again.` : ""} You can change this back.` : `They get at least ${plural(days, "free day")} before a payment is due.`}</p>
   </OwnerForm>;
 }

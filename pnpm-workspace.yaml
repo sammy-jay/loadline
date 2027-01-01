@@ -2,3 +2,7 @@ allowBuilds:
   esbuild: false
 minimumReleaseAgeExclude:
   - tsx@4.23.18
+# exceljs asks for old copies of these two that have known security faults. package.json says the same for npm.
+overrides:
+  exceljs>unzipper: ^0.12.5
+  exceljs>uuid: ^11.1.1

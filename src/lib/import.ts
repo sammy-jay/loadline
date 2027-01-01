@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/app";
 import type { ImportKind } from "@/db/schema";
 import { closest } from "./calc";
 import { parseDate, dMonth } from "./dates";
@@ -42,7 +43,7 @@ export const FIELDS: Record<ImportKind, Field[]> = {
 };
 export const KINDS: Record<ImportKind, { title: string; about: string; one: string; many: string; home: string }> = {
   inventory: { title: "Inventory", about: "Materials, serial numbers, quantities and minimums", one: "stock record", many: "stock records", home: "/inventory" },
-  rentals: { title: "Rentals", about: "Equipment on hire, dates, rates and currency", one: "rental", many: "rentals", home: "/rentals" },
+  rentals: { title: "Hires", about: "Equipment on hire, dates, rates and currency", one: "hire", many: "hires", home: "/rentals" },
   contractors: { title: "Contractors", about: "Names, contracts and balances", one: "contractor", many: "contractors", home: "/contractors" },
 };
 
@@ -106,7 +107,7 @@ export function checkRows(kind: ImportKind, rows: string[][], mapping: string[],
         else stop(f, `This ${f.short.toLowerCase()} does not exist`, raw, closest(v, world.sites.map((x) => x.name)));
       } else if (f.kind === "contractor") {
         const c = world.contractors.find((x) => x.name.toLowerCase() === v.toLowerCase());
-        if (c) values[f.key] = c.name; else stop(f, "This contractor is not in Loadline", raw, closest(v, world.contractors.map((x) => x.name)));
+        if (c) values[f.key] = c.name; else stop(f, `This contractor is not in ${APP_NAME}`, raw, closest(v, world.contractors.map((x) => x.name)));
       } else {
         const x = /^(usd|us dollars?|dollars?|\$)$/i.test(v) ? "USD" : /^(ngn|naira|nigerian naira|₦|n)$/i.test(v) ? "NGN" : null;
         if (x) values[f.key] = x; else stop(f, "Currency must be dollars or naira", raw, null);

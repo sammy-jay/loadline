@@ -1,3 +1,4 @@
+import { APP_NAME } from "../lib/app";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -27,7 +28,7 @@ export async function startLocal(dir: string): Promise<{ uri: string; stop(): Pr
   const port = existsSync(note) ? Number(readFileSync(note, "utf8")) : await freePort();
   const there = await folderAt(port);
   if (there === data) return { uri: address(port), stop: async () => {} };
-  if (there) throw new Error(`Another MongoDB already uses port ${port}. Stop it, then start Loadline again.`);
+  if (there) throw new Error(`Another MongoDB already uses port ${port}. Stop it, then start ${APP_NAME} again.`);
 
   const { MongoBinary } = await import("mongodb-memory-server-core");
   const program = await MongoBinary.getPath({ version: VERSION });

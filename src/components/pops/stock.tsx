@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
 import { useDraft } from "../draft";
+import type { ReadWaybill } from "@/ai/read";
+import { ReadPaper } from "../assist";
 import { useLive } from "../live";
 import { closePop, Field, Pick, Suggest } from "../ui";
 import { Gone, PopForm, lacks } from "./base";
@@ -8,7 +10,7 @@ import { num, parseNumber } from "@/lib/format";
 import { local } from "@/lib/dates";
 
 export function AddStock({ id, to }: { id?: number; to?: number }) {
-  const { refs, act } = useLive();
+  const { refs, act, upload, toast } = useLive(), [paper, setPaper] = useState<File | null>(null), [items, setItems] = useState<ReadWaybill["items"]>([]), [at, setAt] = useState(0);
   const { stock, sites, deliveries, people, user } = refs;
   const picked = stock.find((x) => x.id === id);
   const coming = deliveries.find((d) => (to ? d.id === to : d.stockId === id && !!id));
@@ -22,17 +24,29 @@ export function AddStock({ id, to }: { id?: number; to?: number }) {
   const q = parseNumber(f.quantity), site = sites.find((s) => s.id === +f.siteId)?.name ?? "";
   const after = here && q ? here.onHand + q : 0;
   const name = here?.shortName ?? f.name.split(",")[0];
+  /** Puts one item of a waybill in the form. A material that is already there goes by its own name. */
+  const fill = (list: ReadWaybill["items"], n: number, waybill = f.waybill) => {
+    const x = list[n], own = x && (stock.find((s) => x.serial && s.serial.toLowerCase() === x.serial.toLowerCase()) ?? stock.find((s) => s.name.toLowerCase() === x.name.toLowerCase()));
+    setAt(n); set({ ...f, waybill, ...(x ? { name: own?.name ?? x.name, quantity: x.quantity, serial: x.serial || own?.serial || "", unit: own?.unit ?? x.unit, siteId: own?.siteId ?? f.siteId } : {}) });
+  };
   return (
-    <PopForm title="Add stock" submit="Add stock" run={async () => {
+    <PopForm title="Add stock" submit={items.length > 1 ? "Add, then the next one" : "Add stock"} stay run={async () => {
       if (q === null) return "Quantity must be a number";
       const minimum = f.minimum ? parseNumber(f.minimum) : 0;
       if (minimum === null) return "Minimum must be a number";
       const bad = lacks([[f.name, "the material"]], [[q, "The quantity"]]);
       if (bad) return bad;
-      return act("stock.add", { name: f.name, siteId: +f.siteId, quantity: q, waybill: f.waybill, serial: f.serial, receivedBy: f.receivedBy, unit: here?.unit ?? f.unit, minimum }, {
+      const out = await act<{ id: number }>("stock.add", { name: f.name, siteId: +f.siteId, quantity: q, waybill: f.waybill, serial: f.serial, receivedBy: f.receivedBy, unit: here?.unit ?? f.unit, minimum }, {
         done: `${num(q)} ${name.toLowerCase()} added`, describe: { title: `${name} added, ${num(q)}`, sub: f.waybill ? `Waybill ${f.waybill}` : site, where: "Inventory" },
       });
+      if (!out.ok) return out;
+      if (paper && out.result?.id) { const kept = await upload(paper, { type: "Waybill", entity: "stock", entityId: out.result.id, waybill: f.waybill || null }, { title: paper.name, sub: name, where: "Files" }); if (kept.ok) setPaper(null); else toast(`The stock is saved, but the waybill file is not. ${kept.error ?? ""}`, "bad"); }
+      const left = items.filter((_, n) => n !== at);
+      if (!left.length) return closePop();
+      setItems(left); fill(left, 0);
     }}>
+      <ReadPaper kind="waybill" onRead={(r, file) => { setPaper(file); setItems(r.items); fill(r.items, 0, r.number); }} />
+      {items.length > 1 && <Pick label={`Item, ${items.length} left on this waybill`} value={at} onChange={(e) => fill(items, +e.target.value)} options={items.map((x, n) => [n, `${x.name}${x.quantity ? `, ${x.quantity} ${x.unit}` : ""}`])} />}
       <div className="grid2">
         <Suggest label="Material" options={stock.map((x) => x.name)} value={f.name} autoFocus={!first} onChange={(e) => {
           const hit = stock.find((x) => x.name === e.target.value && x.siteId === +f.siteId) ?? stock.find((x) => x.name === e.target.value);
@@ -52,20 +66,21 @@ export function IssueStock({ id }: { id: number }) {
   const { refs, act } = useLive();
   const s = refs.stock.find((x) => x.id === id);
   const others = refs.sites.filter((x) => x.id !== s?.siteId);
-  const [f, set] = useState({ quantity: "", goes: "here", to: "" });
+  const [f, set] = useState({ quantity: "", goes: "here", to: "", below: "" });
   if (!s) return <Gone what="material" />;
   const q = parseNumber(f.quantity), left = s.onHand - (q ?? 0), site = refs.sites.find((x) => x.id === s.siteId)?.name;
   return (
     <PopForm title="Issue stock" sub={`${s.name}, ${site}`} submit="Issue stock" run={async () => {
       if (q === null) return "Quantity must be a number";
       const to = refs.sites.find((x) => String(x.id) === f.goes);
-      const bad = lacks(to ? [] : [[f.to, "who it goes to"]], [[q, "The quantity"]]) ?? (left < 0 ? `Only ${num(s.onHand)} ${s.unit} on hand` : null);
+      const bad = lacks(to ? [] : [[f.to, "who it goes to"]], [[q, "The quantity"]]) ?? (left < 0 && !refs.can.stockFull ? `Only ${num(s.onHand)} ${s.unit} on hand` : left < 0 && !f.below.trim() ? "Say why more goes out than the records show" : null);
       if (bad) return bad;
-      return act("stock.issue", { id, quantity: q, toSiteId: to?.id, to: to ? undefined : f.to }, { done: `${num(q)} ${s.shortName.toLowerCase()} issued`, describe: { title: `${s.shortName} issued, ${num(q)}`, sub: `To ${to?.name ?? f.to}`, where: `Inventory, ${site}` } });
+      return act("stock.issue", { id, quantity: q, toSiteId: to?.id, to: to ? undefined : f.to, below: left < 0 ? f.below : undefined }, { done: `${num(q)} ${s.shortName.toLowerCase()} issued`, describe: { title: `${s.shortName} issued, ${num(q)}`, sub: `To ${to?.name ?? f.to}`, where: `Inventory, ${site}` } });
     }}>
       <div className="grid2"><Field label={`Quantity, ${s.unit}`} value={f.quantity} onChange={(e) => set({ ...f, quantity: e.target.value })} inputMode="decimal" autoFocus />
         <Pick label="Goes to" value={f.goes} onChange={(e) => set({ ...f, goes: e.target.value })} options={[["here", `Used at ${site}`], ...others.map((x) => [x.id, x.name] as [number, string])]} /></div>
       {f.goes === "here" && <Field label="Who takes it" value={f.to} onChange={(e) => set({ ...f, to: e.target.value })} placeholder="The crane crew" />}
+      {left < 0 && refs.can.stockFull && <Field label="Why more goes out than the records show" value={f.below} onChange={(e) => set({ ...f, below: e.target.value })} placeholder="The last delivery was not counted in yet" />}
       <div className={`note${left < 0 ? " red" : left < s.minimum ? " yellow" : ""}`}>{left < 0 ? `Only ${num(s.onHand)} ${s.unit} on hand` : <>{site} will hold <b className="b">{num(left)}</b>{s.minimum > 0 && left < s.minimum ? `, below the minimum of ${num(s.minimum)}` : ""}</>}</div>
     </PopForm>
   );
